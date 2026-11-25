@@ -1,3 +1,7 @@
+# epiSeeker 1.2.0
+
++ Bioconductor RELEASE_3_24 (2026-11-25, Wed)
+
 # epiSeeker 1.1.5
 
 + `test-txdb.R` no longer pins the `tx_id` -> gene mapping of
