@@ -90,3 +90,34 @@ test_that("plotGeneTrack work with select_gene by gene_id", {
     )
     expect_s3_class(p, "ggplot")
 })
+
+test_that("plotGeneTrack with auto_x_axis = FALSE does not add a duplicate x scale", {
+    txdb <- TxDb.Hsapiens.UCSC.hg38.knownGene
+
+    expect_no_message(
+        p <- plotGeneTrack(
+            txdb = txdb,
+            chr = "chr8",
+            start_pos = 126712193,
+            end_pos = 126713193,
+            auto_x_axis = FALSE
+        )
+    )
+    expect_s3_class(p, "ggplot")
+})
+
+
+test_that("plotGeneTrack handles a window without genes", {
+    txdb <- TxDb.Hsapiens.UCSC.hg38.knownGene
+
+    expect_warning(
+        p <- plotGeneTrack(
+            txdb = txdb,
+            chr = "chr8",
+            start_pos = 1,
+            end_pos = 50
+        ),
+        "No genes found overlapping"
+    )
+    expect_s3_class(p, "ggplot")
+})

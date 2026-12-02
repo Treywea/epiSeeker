@@ -49,7 +49,23 @@ plotGeneTrack <- function(txdb, chr, start_pos, end_pos, xlab = "", ylab = "",
 
     # Get genes related to region
     all_genes <- GenomicFeatures::genes(txdb)
-    gene_df <- data.frame(subsetByOverlaps(x = all_genes, ranges = win, type = "any"))
+    ov_genes <- subsetByOverlaps(x = all_genes, ranges = win, type = "any")
+
+    if (length(ov_genes) == 0) {
+        warning(
+            "No genes found overlapping ", chr, ":", start_pos, "-", end_pos, ".",
+            call. = FALSE
+        )
+        return(
+            ggplot() +
+                geom_blank() +
+                coord_cartesian(xlim = c(start_pos, end_pos)) +
+                labs(x = xlab, y = ylab) +
+                theme_classic()
+        )
+    }
+
+    gene_df <- data.frame(ov_genes)
     gene_df$gene_id <- factor(gene_df$gene_id, levels = unique(gene_df$gene_id))
 
     # Process gene data
@@ -67,7 +83,7 @@ plotGeneTrack <- function(txdb, chr, start_pos, end_pos, xlab = "", ylab = "",
 
         if (requireNamespace("clusterProfiler", quietly = TRUE)) {
             changeid <- clusterProfiler::bitr(
-                geneID = gene_df$gene_id,
+                geneID = as.character(gene_df$gene_id),
                 fromType = fromType, toType = "SYMBOL",
                 OrgDb = OrgDb
             )
@@ -113,7 +129,6 @@ plotGeneTrack <- function(txdb, chr, start_pos, end_pos, xlab = "", ylab = "",
         )) +
             gggenes::geom_gene_arrow() +
             coord_cartesian(xlim = c(start_pos, end_pos)) +
-            xlim(c(start_pos, end_pos)) +
             gggenes::theme_genes() +
             labs(fill = gsub("_", " ", legend_label), x = xlab, y = ylab) +
             theme(

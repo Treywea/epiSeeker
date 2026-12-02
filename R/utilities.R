@@ -589,20 +589,17 @@ loadPeak <- function(peak, verbose = FALSE) {
 #' @param TxDb txdb.
 #' @return txdb object
 loadTxDb <- function(TxDb) {
-    rlang::check_installed(
-        "TxDb.Hsapiens.UCSC.hg38.knownGene",
-        reason = "Default txdb..."
-    )
-
-    if (requireNamespace("TxDb.Hsapiens.UCSC.hg38.knownGene", quietly = TRUE)) {
-        if (is.null(TxDb)) {
-            warning(
-                ">> TxDb is not specified, use 'TxDb.Hsapiens.UCSC.hg38.knownGene' by default..."
-            )
-            TxDb <- TxDb.Hsapiens.UCSC.hg38.knownGene::TxDb.Hsapiens.UCSC.hg38.knownGene
-        }
-        return(TxDb)
+    if (is.null(TxDb)) {
+        rlang::check_installed(
+            "TxDb.Hsapiens.UCSC.hg38.knownGene",
+            reason = "Default txdb..."
+        )
+        warning(
+            ">> TxDb is not specified, use 'TxDb.Hsapiens.UCSC.hg38.knownGene' by default..."
+        )
+        TxDb <- TxDb.Hsapiens.UCSC.hg38.knownGene::TxDb.Hsapiens.UCSC.hg38.knownGene
     }
+    return(TxDb)
 }
 
 #' @importFrom AnnotationDbi get
