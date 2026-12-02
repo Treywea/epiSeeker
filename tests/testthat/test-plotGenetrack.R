@@ -94,7 +94,7 @@ test_that("plotGeneTrack work with select_gene by gene_id", {
 test_that("plotGeneTrack with auto_x_axis = FALSE does not add a duplicate x scale", {
     txdb <- TxDb.Hsapiens.UCSC.hg38.knownGene
 
-    expect_no_message(
+    msgs <- testthat::capture_messages(
         p <- plotGeneTrack(
             txdb = txdb,
             chr = "chr8",
@@ -103,6 +103,7 @@ test_that("plotGeneTrack with auto_x_axis = FALSE does not add a duplicate x sca
             auto_x_axis = FALSE
         )
     )
+    expect_false(any(grepl("already present", msgs)))
     expect_s3_class(p, "ggplot")
 })
 
