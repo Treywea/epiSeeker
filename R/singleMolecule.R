@@ -383,8 +383,11 @@ modReadMatrix <- function(x, regions, type = "msp", fire_only = FALSE) {
 #' recommended check is therefore the same test on distance-matched control pairs -- regions at
 #' the same distances that are not expected to open together (e.g. away from any peak) --
 #' counted the same way: report the rate of positive pairs among the controls next to the rate
-#' among the pairs of interest, unadjusted and adjusted. A per-read covariate computed elsewhere
-#' (e.g. openness outside all elements of a locus) can be given as `covariate`.
+#' among the pairs of interest, unadjusted and adjusted. [modControlPairs()] draws such pairs
+#' and [modCooccurrenceTable()] tests both sets and gives the two rates. No generic adjustment
+#' was calibrated on a simulated null, so the adjusted p-value alone does not show that two
+#' regions are co-open. A per-read covariate computed elsewhere (e.g. openness outside all
+#' elements of a locus) can be given as `covariate`.
 #'
 #' @param x per-read calls from [readModCalls()].
 #' @param region1,region2 `GRanges` of length one.
@@ -399,6 +402,7 @@ modReadMatrix <- function(x, regions, type = "msp", fire_only = FALSE) {
 #'   reads span both regions or a margin is empty), and `adjust`; with `adjust = "read"` also
 #'   `adj_odds_ratio` and `adj_p_value` (conditional on the covariate), `adjust_method` and
 #'   `covariate` (how it was made, and its median and IQR over the reads tested).
+#' @seealso [modControlPairs()], [modCooccurrenceTable()]
 #' @export
 modCooccurrence <- function(x, region1, region2, type = "msp", fire_only = FALSE, cutoff = 0.5,
                             adjust = c("none", "read"), method = c("logistic", "cmh"),
@@ -462,6 +466,209 @@ modCooccurrence <- function(x, region1, region2, type = "msp", fire_only = FALSE
         }
     }
     res
+}
+
+#' Distance-matched control pairs of regions
+#'
+#' For each pair of regions (`region1[i]`, `region2[i]`), draws `n` control pairs at the same
+#' distance and on the same side, inside `window` and at least `gap` bp away from every range of
+#' `exclude` (typically all peaks of the locus). Testing the control pairs the same way as the
+#' pairs of interest -- see [modCooccurrenceTable()] -- gives the rate of "co-open" calls among
+#' pairs that are not expected to open together.
+#'
+#' This is the recommended check for [modCooccurrence()]: molecules differ in how much of them
+#' is open or labelled, which makes unrelated regions look co-open, and no generic adjustment is
+#' calibrated. On a simulated null with a strong per-read confound, the per-read covariate of
+#' `adjust = "read"` (logistic or CMH) left 7-19% false positives at a nominal 2.5%, and a
+#' permutation test conditional on the read and position margins up to 61%; only the true
+#' (unobservable) per-read openness gave the nominal rate. On COLO829BL Fiber-seq, 23% of distance-matched
+#' control pairs were positive unadjusted, 2% with `adjust = "read"` (median adjusted odds ratio
+#' 0.23: over-adjusted).
+#'
+#' The distance of a pair is the distance between the centres of its two regions. For every
+#' pair, all placements allowed by `window`, `exclude` and `gap` are listed and `n` of them are
+#' drawn uniformly without replacement, so a pair with fewer than `n` allowed placements is an
+#' error rather than a silent shortfall. Coordinates are integers: the centre distance of a
+#' control pair is that of its pair to within 0.5 bp (equal when the distance is a whole number
+#' and the two widths are both even or both odd). Control pairs of different pairs may overlap.
+#'
+#' @param region1,region2 `GRanges` of the same length; pair `i` is `region1[i]` and
+#'   `region2[i]`, on the same chromosome.
+#' @param window `GRanges`; the controls of a pair are drawn inside the range that overlaps its
+#'   `region1`.
+#' @param exclude `GRanges` the controls keep away from, e.g. all peaks (FIRE peaks, ChIP peaks)
+#'   of the locus. By default the regions of the pairs themselves.
+#' @param n number of control pairs per pair.
+#' @param width width of every control region; `NULL` gives each control region the width of
+#'   the region it stands for.
+#' @param gap minimum number of bp between a control region and any range of `exclude`.
+#' @param seed if not `NULL`, the controls are drawn after `set.seed(seed)` and the caller's
+#'   random number state is restored afterwards.
+#' @return a `data.frame`, one row per control pair: `pair_id` (index of the pair, or the name
+#'   of `region1[i]`), `control` (1 to `n`), `seqnames`, `start1`, `end1`, `start2`, `end2`
+#'   (1-based, inclusive), `distance` (the centre distance of the pair, as given) and
+#'   `n_allowed` (number of placements the controls of that pair were drawn from).
+#' @seealso [modCooccurrenceTable()], [modCooccurrence()]
+#' @examples
+#' r1 <- GenomicRanges::GRanges("chr1", IRanges::IRanges(c(10001, 30001), width = 300))
+#' r2 <- GenomicRanges::GRanges("chr1", IRanges::IRanges(c(14001, 31501), width = 300))
+#' peaks <- c(r1, r2)
+#' modControlPairs(r1, r2, window = GenomicRanges::GRanges("chr1:1-60000"),
+#'                 exclude = peaks, n = 3, seed = 1)
+#' @export
+modControlPairs <- function(region1, region2, window,
+                            exclude = c(GenomicRanges::granges(region1), GenomicRanges::granges(region2)),
+                            n = 5, width = NULL, gap = 1000, seed = NULL) {
+    if (!methods::is(region1, "GRanges") || !methods::is(region2, "GRanges") || !methods::is(window, "GRanges"))
+        stop("`region1`, `region2` and `window` must be GRanges.")
+    if (length(region1) != length(region2)) stop("`region1` and `region2` must have the same length (one pair per element).")
+    if (!length(region1)) stop("no pairs given.")
+    chr <- as.character(GenomicRanges::seqnames(region1))
+    if (any(chr != as.character(GenomicRanges::seqnames(region2))))
+        stop("each pair must be on one chromosome; pairs ", .sm_ids(which(chr != as.character(GenomicRanges::seqnames(region2)))), " are not.")
+    n <- as.integer(n)
+    if (length(n) != 1 || is.na(n) || n < 1) stop("`n` must be a positive whole number.")
+    if (length(gap) != 1 || is.na(gap) || gap < 0) stop("`gap` must be a non-negative number.")
+    if (!is.null(width) && (length(width) != 1 || is.na(width) || width < 1)) stop("`width` must be NULL or one positive number.")
+    if (is.null(exclude)) exclude <- GRanges()
+    ids <- if (is.null(names(region1))) as.character(seq_along(region1)) else names(region1)
+    w1 <- if (is.null(width)) GenomicRanges::width(region1) else rep(as.integer(width), length(region1))
+    w2 <- if (is.null(width)) GenomicRanges::width(region2) else rep(as.integer(width), length(region2))
+    cen <- function(g) (GenomicRanges::start(g) + GenomicRanges::end(g)) / 2
+    d <- cen(region2) - cen(region1)
+    ## the window of each pair: the range overlapping its region1
+    win <- findOverlaps(region1, window, ignore.strand = TRUE, select = "first")
+    if (anyNA(win)) stop("no `window` range overlaps `region1` of pairs ", .sm_ids(ids[is.na(win)]), ".")
+    if (!is.null(seed)) {
+        genv <- globalenv()
+        old <- if (exists(".Random.seed", envir = genv, inherits = FALSE)) get(".Random.seed", envir = genv) else NULL
+        on.exit(if (is.null(old)) rm(".Random.seed", envir = genv) else assign(".Random.seed", old, envir = genv), add = TRUE)
+        set.seed(seed)
+    }
+    ex <- exclude[as.character(GenomicRanges::seqnames(exclude)) %in% chr]
+    out <- vector("list", length(region1))
+    short <- integer(0)
+    n_allowed <- numeric(length(region1))
+    for (i in seq_along(region1)) {
+        ## place the left region at sL; the right one starts at sL + off
+        left_first <- d[i] >= 0
+        wL <- if (left_first) w1[i] else w2[i]
+        wR <- if (left_first) w2[i] else w1[i]
+        off <- round(abs(d[i]) - (wR - wL) / 2)
+        W1 <- GenomicRanges::start(window)[win[i]]
+        W2 <- GenomicRanges::end(window)[win[i]]
+        lo <- max(W1, W1 - off)
+        hi <- min(W2 - wL + 1, W2 - off - wR + 1)
+        ok <- if (hi >= lo) IRanges(lo, hi) else IRanges()
+        e <- ex[as.character(GenomicRanges::seqnames(ex)) == chr[i]]
+        if (length(ok) && length(e)) {
+            a <- GenomicRanges::start(e)
+            b <- GenomicRanges::end(e)
+            ## a region at s keeps `gap` bp from [a, b] unless s is in [a - gap - w + 1, b + gap]
+            bad <- IRanges(c(a - gap - wL + 1, a - gap - wR + 1 - off), c(b + gap, b + gap - off))
+            ok <- IRanges::setdiff(ok, IRanges::reduce(bad))
+        }
+        tot <- sum(as.numeric(IRanges::width(ok)))
+        n_allowed[i] <- tot
+        if (tot < n) {
+            short <- c(short, i)
+            next
+        }
+        k <- sample.int(tot, n)  # without replacement, uniform over the allowed placements
+        cw <- cumsum(as.numeric(IRanges::width(ok)))
+        j <- findInterval(k - 1, cw) + 1
+        sL <- IRanges::start(ok)[j] + (k - (cw[j] - IRanges::width(ok)[j])) - 1
+        sR <- sL + off
+        s1 <- if (left_first) sL else sR
+        s2 <- if (left_first) sR else sL
+        out[[i]] <- data.frame(pair_id = ids[i], control = seq_len(n), seqnames = chr[i],
+                               start1 = s1, end1 = s1 + w1[i] - 1, start2 = s2, end2 = s2 + w2[i] - 1,
+                               distance = abs(d[i]), n_allowed = tot, stringsAsFactors = FALSE)
+    }
+    if (length(short)) {
+        stop("not enough room for ", n, " control pairs (", gap, " bp from `exclude`, inside `window`) for ",
+             length(short), " pair(s): ",
+             paste0("pair ", utils::head(ids[short], 10), " (", utils::head(n_allowed[short], 10), " placements)", collapse = ", "),
+             if (length(short) > 10) ", ...", ". Use a larger window, a smaller `gap` or `n`, or drop these pairs.")
+    }
+    res <- do.call(rbind, out)
+    rownames(res) <- NULL
+    res
+}
+
+.sm_ids <- function(x) paste0(utils::head(x, 10), collapse = ", ")
+
+#' Co-occurrence for pairs of interest and their control pairs, in one table
+#'
+#' Runs [modCooccurrence()] on every pair of interest and on every control pair from
+#' [modControlPairs()], and returns one row per pair with the rate of positive pairs in each set.
+#' The control rate is the empirical baseline: how often the same test calls pairs co-open that
+#' are not expected to open together. Report it next to the rate among the pairs of interest.
+#'
+#' No generic adjustment for per-read openness is calibrated (see [modControlPairs()]): neither
+#' `adjust = "read"` (logistic or CMH) nor a margin-preserving permutation gave the nominal
+#' false-positive rate on a simulated null. A rate among the pairs of interest well above the
+#' control rate is evidence of same-molecule co-opening at the locus; a similar rate is not.
+#'
+#' @param x per-read calls from [readModCalls()].
+#' @param region1,region2 `GRanges` of the same length: the pairs of interest.
+#' @param controls `NULL`, or a `data.frame` from [modControlPairs()].
+#' @param type call type, passed to [modCooccurrence()].
+#' @param alpha a pair is positive when its odds ratio is above 1 and its p-value below `alpha`
+#'   (the adjusted ones with `adjust = "read"`).
+#' @param ... passed to [modCooccurrence()]: `fire_only`, `cutoff`, `adjust`, `method`,
+#'   `covariate`, `strata`.
+#' @return a `data.frame`, one row per pair: `set` (`"pairs"` or `"control"`), `pair_id`,
+#'   `control` (`NA` for the pairs of interest), `seqnames`, `start1`, `end1`, `start2`, `end2`,
+#'   `distance` (between the centres), `n_reads`, `odds_ratio`, `p_value`, with
+#'   `adjust = "read"` also `adj_odds_ratio` and `adj_p_value`, and `positive` (`NA` when the
+#'   pair cannot be tested). `attr(, "summary")` has one row per set: `n_pairs`, `n_testable`,
+#'   `n_positive` and `rate` (`n_positive / n_testable`).
+#' @seealso [modControlPairs()], [modCooccurrence()]
+#' @export
+modCooccurrenceTable <- function(x, region1, region2, controls = NULL, type = "msp", alpha = 0.05, ...) {
+    if (length(region1) != length(region2)) stop("`region1` and `region2` must have the same length (one pair per element).")
+    args <- list(...)
+    adjusted <- !is.null(args$adjust) && match.arg(args$adjust, c("none", "read")) == "read"
+    x <- x[x$type == type]  # once for all pairs (metadata is kept)
+    cen <- function(g) (GenomicRanges::start(g) + GenomicRanges::end(g)) / 2
+    np <- length(region1)
+    tab <- data.frame(set = rep("pairs", np),
+                      pair_id = if (is.null(names(region1))) as.character(seq_len(np)) else names(region1),
+                      control = rep(NA_integer_, np), seqnames = as.character(GenomicRanges::seqnames(region1)),
+                      start1 = GenomicRanges::start(region1), end1 = GenomicRanges::end(region1),
+                      start2 = GenomicRanges::start(region2), end2 = GenomicRanges::end(region2),
+                      distance = abs(cen(region2) - cen(region1)), stringsAsFactors = FALSE)
+    if (!is.null(controls)) {
+        need <- c("pair_id", "control", "seqnames", "start1", "end1", "start2", "end2", "distance")
+        if (!is.data.frame(controls) || !all(need %in% names(controls)))
+            stop("`controls` must be a data.frame from modControlPairs().")
+        cc <- controls[, need]
+        cc$pair_id <- as.character(cc$pair_id)
+        tab <- rbind(tab, data.frame(set = "control", cc, stringsAsFactors = FALSE))
+    }
+    one <- function(r) {
+        g1 <- GRanges(tab$seqnames[r], IRanges(tab$start1[r], tab$end1[r]))
+        g2 <- GRanges(tab$seqnames[r], IRanges(tab$start2[r], tab$end2[r]))
+        co <- do.call(modCooccurrence, c(list(x, g1, g2, type = type), args))
+        v <- c(n_reads = co$n_reads, odds_ratio = co$odds_ratio, p_value = co$p_value)
+        if (adjusted) v <- c(v, adj_odds_ratio = co$adj_odds_ratio, adj_p_value = co$adj_p_value)
+        v
+    }
+    st <- do.call(rbind, lapply(seq_len(nrow(tab)), one))
+    tab <- cbind(tab, as.data.frame(st))
+    or <- if (adjusted) tab$adj_odds_ratio else tab$odds_ratio
+    p <- if (adjusted) tab$adj_p_value else tab$p_value
+    tab$positive <- ifelse(is.na(or) | is.na(p), NA, or > 1 & p < alpha)
+    sets <- unique(tab$set)
+    sm <- data.frame(set = sets,
+                     n_pairs = vapply(sets, function(s) sum(tab$set == s), 0L),
+                     n_testable = vapply(sets, function(s) sum(!is.na(tab$positive[tab$set == s])), 0L),
+                     n_positive = vapply(sets, function(s) sum(tab$positive[tab$set == s], na.rm = TRUE), 0L),
+                     row.names = NULL, stringsAsFactors = FALSE)
+    sm$rate <- ifelse(sm$n_testable > 0, sm$n_positive / sm$n_testable, NA_real_)
+    attr(tab, "summary") <- sm
+    tab
 }
 
 .sm_is_interval <- function(type) type %in% .sm_interval_types
