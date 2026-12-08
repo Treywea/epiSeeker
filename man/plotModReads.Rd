@@ -2,7 +2,7 @@
 % Please edit documentation in R/singleMolecule.R
 \name{plotModReads}
 \alias{plotModReads}
-\title{Plot reads over a region}
+\title{Plot single-molecule modification reads over a genomic region}
 \usage{
 plotModReads(
   x,
@@ -10,28 +10,56 @@ plotModReads(
   types = c("nuc", "msp", "m6A", "5mC"),
   peaks = NULL,
   max_reads = 200,
-  order_by = c("start", "open")
+  order_by = c("start", "open"),
+  order_region = NULL,
+  highlight = NULL,
+  show_aggregate = FALSE,
+  aggregate_bin = 200L,
+  motifs = NULL,
+  txdb = NULL,
+  OrgDb = NULL
 )
 }
 \arguments{
 \item{x}{per-read calls from [readModCalls()].}
 
-\item{region}{a `GRanges` of length one.}
+\item{region}{a `GRanges` of length one defining the genomic window.}
 
-\item{types}{call types to draw.}
+\item{types}{call types to draw (e.g. `c("nuc", "msp", "m6A", "5mC")`).}
 
-\item{peaks}{optional `GRanges` drawn above the reads.}
+\item{peaks}{optional `GRanges` drawn as peak markers above the reads (or on the aggregate track).}
 
-\item{max_reads}{at most this many reads are drawn: those covering most of `region`.}
+\item{max_reads}{maximum number of reads to draw (selecting reads covering most of `region`).}
 
-\item{order_by}{`"start"`, or `"open"` to sort reads by the fraction of the region covered by
-MSPs.}
+\item{order_by}{`"start"`, or `"open"` to sort reads by openness/modification level over
+`order_region` (or `region` when `order_region` is `NULL`).}
+
+\item{order_region}{optional `GRanges` of length one used for `order_by = "open"` sorting
+(for example, sorting reads across a 4 kb locus by openness at a 450 bp promoter element).}
+
+\item{highlight}{optional `GRanges` (or length-2 numeric `c(start, end)`) drawn as dashed
+highlight band(s) across the read stack and companion tracks.}
+
+\item{show_aggregate}{logical; if `TRUE`, stacks aggregate binned interval openness (`msp`)
+and/or base-level modification fraction (`5mC`) above the read stack using `aplot`.}
+
+\item{aggregate_bin}{integer bin width in bp for the aggregate interval openness track (default 200).}
+
+\item{motifs}{optional `GRanges` of motif hits (with optional `motif` metadata column) stacked
+as a tick track using `aplot`.}
+
+\item{txdb}{optional `TxDb` object; when supplied, appends an exon-intron gene track via
+[plotGeneTrack()] (`style = "exon"`).}
+
+\item{OrgDb}{optional `OrgDb` (or package name) passed to [plotGeneTrack()] for gene symbols.}
 }
 \value{
-a ggplot object.
+a `ggplot` object, or an `aplot` composite when companion tracks are requested.
 }
 \description{
-One row per read over `region`: the read extent in grey, nucleosomes, MSPs (FIREs darker),
-and modified bases as points; optional `peaks` (for example FIRE peaks or ChIP peaks) are
-drawn as a band above the reads.
+Visualizes per-read modification calls from [readModCalls()] (PacBio Fiber-seq, ONT/PacBio
+`modkit` 5mC/5hmC/m6A, or other long-read chromatin assays) over `region`: one row per read
+with optional focal sorting (`order_region`), highlight boxes (`highlight`), and multi-track
+composition via `aplot` (aggregate openness / base-modification summaries, motif hits, and
+exon-intron gene models via [plotGeneTrack()]).
 }

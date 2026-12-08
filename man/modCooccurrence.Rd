@@ -68,6 +68,12 @@ part of the confounding (too many positives), a strongly predictive one can over
 recommended check is therefore the same test on distance-matched control pairs -- regions at
 the same distances that are not expected to open together (e.g. away from any peak) --
 counted the same way: report the rate of positive pairs among the controls next to the rate
-among the pairs of interest, unadjusted and adjusted. A per-read covariate computed elsewhere
-(e.g. openness outside all elements of a locus) can be given as `covariate`.
+among the pairs of interest, unadjusted and adjusted. [modControlPairs()] draws such pairs
+and [modCooccurrenceTable()] tests both sets and gives the two rates. No generic adjustment
+was calibrated on a simulated null, so the adjusted p-value alone does not show that two
+regions are co-open. A per-read covariate computed elsewhere (e.g. openness outside all
+elements of a locus) can be given as `covariate`.
+}
+\seealso{
+[modControlPairs()], [modCooccurrenceTable()]
 }

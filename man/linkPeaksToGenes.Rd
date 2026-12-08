@@ -12,7 +12,8 @@ linkPeaksToGenes(
   anchor_flank = NULL,
   distal_distance = NULL,
   exclude_own_anchor = FALSE,
-  annoDb = NULL
+  annoDb = NULL,
+  count_bystanders = FALSE
 )
 }
 \arguments{
@@ -38,6 +39,10 @@ anchors the peak is in. Default `FALSE`.}
 
 \item{annoDb}{optional annotation package or `OrgDb`; with `anchor_flank` or
 `distal_distance`, adds `loop_symbols` and `nearest_symbol` for the gene ids}
+
+\item{count_bystanders}{logical; if `TRUE` (requires `TxDb`), adds `min_skipped_genes`, the
+minimum number of distinct gene TSSs lying strictly between each distal peak midpoint and
+its loop-linked target gene TSSs (`NA` for promoter peaks or peaks with no loop genes). Default `FALSE`.}
 }
 \value{
 a data frame with one row per peak, in the order of `peak`: coordinates,

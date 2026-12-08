@@ -316,16 +316,28 @@ readSpotPositions <- function(file) {
 #'   optionally `group`
 #' @param groups optional barcode -> group (named vector or data.frame, as in
 #'   [fragmentsToGroups()]); overrides `coords$group`
-#' @param value optional named numeric vector by barcode, e.g. fragments per spot; colours the
-#'   spots instead of the groups
+#' @param value optional named numeric vector by barcode (e.g. fragments per spot), or a named
+#'   list of such vectors to plot multiple modalities/features side by side with `aplot::plot_list()`
 #' @param size point size
-#' @return a `ggplot`
+#' @param ncol number of columns when `value` is a named list (passed to `aplot::plot_list()`)
+#' @return a `ggplot`, or an `aplot` list when `value` is a named list of multiple vectors
 #' @importFrom rlang .data
 #' @examples
 #' pos <- data.frame(barcode = c("a", "b", "c"), x = 1:3, y = 1:3)
 #' plotSpatialGroups(pos, groups = c(a = "A", b = "A", c = "B"))
+#' plotSpatialGroups(pos, value = list(RNA = c(a = 1, b = 3, c = 2), ATAC = c(a = 2, b = 1, c = 4)))
 #' @export
-plotSpatialGroups <- function(coords, groups = NULL, value = NULL, size = 1.5) {
+plotSpatialGroups <- function(coords, groups = NULL, value = NULL, size = 1.5, ncol = NULL) {
+    if (is.list(value) && !is.data.frame(value)) {
+        if (is.null(names(value)) || any(!nzchar(names(value)))) {
+            stop("when `value` is a list, every element must be named")
+        }
+        plots <- lapply(names(value), function(nm) {
+            plotSpatialGroups(coords, groups = groups, value = value[[nm]], size = size) +
+                ggplot2::ggtitle(nm)
+        })
+        return(aplot::plot_list(gglist = plots, ncol = if (is.null(ncol)) length(plots) else ncol))
+    }
     df <- coords
     if (!is.null(groups)) {
         map <- .as_group_map(groups)

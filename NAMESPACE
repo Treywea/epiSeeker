@@ -40,7 +40,9 @@ export(groupInfo)
 export(linkPeaksToGenes)
 export(makeBmDataFromData)
 export(makeBmDataFromFiles)
+export(modControlPairs)
 export(modCooccurrence)
+export(modCooccurrenceTable)
 export(modReadMatrix)
 export(parse_peak)
 export(peaksToGroups)
@@ -53,6 +55,7 @@ export(plotDistToTSS)
 export(plotGeneTrack)
 export(plotLoopAnno)
 export(plotLoopLinks)
+export(plotLoopRegion)
 export(plotModReads)
 export(plotMotifProf)
 export(plotPeakHeatmap)
@@ -66,6 +69,7 @@ export(readModCalls)
 export(readPeakFile)
 export(readSpotPositions)
 export(rel)
+export(rewireLoops)
 export(seq2gene)
 export(seqAssayQC)
 export(shuffle)
@@ -204,6 +208,7 @@ importFrom(ggplot2,
   geom_curve,
   geom_hline,
   geom_line,
+  geom_path,
   geom_point,
   geom_rect,
   geom_ribbon,

@@ -668,6 +668,143 @@ By mining the data deposited in GEO, we can identify some putative complex or in
 chromsome remodelling for further validation.
 
 
+# Multi-scale visualization: spatial, single-molecule and 3D chromatin loops
+
+Beyond bulk peak profiles, `epiSeeker` provides native `ggplot2`/`aplot`-based visualizers
+for spatial multi-modal arrays, single-molecule long-read modifications (PacBio Fiber-seq
+or ONT/PacBio `modkit`), and 3D chromatin loops, all aligned to exon-intron gene models via
+`plotGeneTrack(..., style = "exon")`.
+
+## Multi-modal spatial spot maps (`plotSpatialGroups`)
+
+`plotSpatialGroups()` plots spatial spots colored by discrete domain labels (`groups`), a
+single numeric vector (`value`), or a named list of multiple modalities/features side by side:
+
+```{r spatial-multimodal, eval=FALSE}
+pos <- readSpotPositions("tissue_positions_list.csv")
+
+## Single modality (domain labels)
+plotSpatialGroups(pos, groups = domain_map)
+
+## Side-by-side RNA expression and proximal ATAC openness for a shared marker
+plotSpatialGroups(
+    pos,
+    value = list(
+        "Ppp1r1b RNA"  = rna_lognorm_vec,
+        "Ppp1r1b ATAC" = atac_lognorm_vec
+    ),
+    size = 1.2,
+    ncol = 2
+)
+```
+
+## Single-molecule modification browser (`plotModReads`)
+
+`plotModReads()` works on any `readModCalls()` output (`fibertools` Fiber-seq or `modkit`
+ONT/PacBio `5mC`/`5hmC`/`m6A`). Setting `order_region` sorts reads by openness at a focal
+regulatory element while displaying a wider genomic window, and `show_aggregate = TRUE`
+stacks binned aggregate openness, CpG `5mC`, optional `motifs`, and `plotGeneTrack()` via `aplot`:
+
+```{r single-molecule-browser, eval=FALSE}
+calls <- readModCalls("colo829bl_fiberseq_myc_hbb.ft_all.tsv.gz")
+win   <- GRanges("chr8:127733500-127737500")
+p2    <- GRanges("chr8:127735107-127735556")  # MYC P2 promoter element
+
+plotModReads(
+    calls,
+    region         = win,
+    types          = c("nuc", "msp", "5mC"),
+    peaks          = fire_peaks,
+    max_reads      = 150,
+    order_by       = "open",
+    order_region   = p2,
+    highlight      = p2,
+    show_aggregate = TRUE,
+    motifs         = myc_motifs,
+    txdb           = txdb,
+    OrgDb          = "org.Hs.eg.db"
+)
+```
+
+For same-molecule co-opening tests, pair candidate regions with empirical distance-matched
+controls using `modControlPairs()` and `modCooccurrenceTable()`:
+
+```{r single-molecule-controls, eval=FALSE}
+ctl <- modControlPairs(
+    region1 = pair_r1,
+    region2 = pair_r2,
+    window  = GRanges("chr8:127682000-127798000"),
+    exclude = fire_peaks,
+    n = 5, width = 400, gap = 1000, seed = 101
+)
+res_tbl <- modCooccurrenceTable(calls, pair_r1, pair_r2, controls = ctl, adjust = "read")
+attr(res_tbl, "summary")
+```
+
+## 3D chromatin loop browser (`plotLoopRegion`)
+
+`plotLoopRegion()` draws parabolic arcs for any `loopAnno` or `GInteractions` object
+(ChIA-PET, Hi-C, HiChIP, Micro-C) and stacks optional inverted comparison loops
+(`compare_loops`), open-chromatin `peaks`, perturbation/CRISPRi effect-size `features`,
+and exon-intron gene models (`plotGeneTrack(..., style = "exon")`):
+
+```{r loop-region-browser, eval=FALSE}
+chiapet <- readLoops("ENCFF511QFN.bedpe.gz")
+hiccups <- readLoops("ENCFF693XIL.bedpe.gz")
+locus   <- GRanges("chr11:5215000-5310000")  # human beta-globin LCR
+
+plotLoopRegion(
+    loops          = chiapet,
+    region         = locus,
+    compare_loops  = hiccups,
+    highlight      = validated_enhancers,
+    peaks          = k562_atac_peaks,
+    features       = crispri_df,
+    feature_y      = "gene",
+    feature_size   = "knockdown_pct",
+    feature_colour = "status",
+    txdb           = txdb,
+    OrgDb          = "org.Hs.eg.db"
+)
+```
+
+## Bystander-gene skipping, loop rewiring controls, and multi-query co-binding
+
+`linkPeaksToGenes(..., count_bystanders = TRUE)` quantifies how many distinct gene TSSs are
+skipped between each distal peak and its loop-linked target gene, while `rewireLoops()`
+generates chromosome-, degree-, and logarithmic-span-bin-matched active-anchor rewiring nulls
+(symmetric counterpart to `modControlPairs()`):
+
+```{r loop-analysis-v3, eval=FALSE}
+## 1. Count skipped bystander genes per distal peak
+links <- linkPeaksToGenes(
+    peak_anno, loop_anno,
+    TxDb = txdb, gene_ids = pc_genes,
+    anchor_flank = 1000, distal_distance = 3000,
+    exclude_own_anchor = TRUE,
+    count_bystanders = TRUE
+)
+table(cut(links$min_skipped_genes, c(-1, 0, 1, 2, Inf), labels = c("0", "1", "2", ">=3")))
+
+## 2. Span- and anchor-matched rewiring control (e.g. 100 draws)
+rewired <- rewireLoops(loop_anno, span_bins = 50, n_draws = 100, seed = 42)
+```
+
+For reference-library co-binding matrices (all-vs-all width-stratified CMH overlap), pass a
+named list or `GRangesList` directly to `queryPeak` in `enrichPeakOverlap()`:
+
+```{r overlap-multiquery-v3, eval=FALSE}
+cmh_mat <- enrichPeakOverlap(
+    queryPeak  = k562_tracks,   # named list / GRangesList
+    targetPeak = k562_tracks,
+    TxDb       = txdb,
+    background = open_universe,
+    method     = "fisher",
+    strata     = 50,
+    mc.cores   = 8
+)
+```
+
 # Need helps?
 
 

@@ -262,3 +262,156 @@ test_that("modCooccurrence(adjust = \"read\") keeps a real same-molecule associa
         expect_gt(co$adj_odds_ratio, 1)
     }
 })
+
+test_that("modControlPairs draws distance-matched pairs away from `exclude`, inside the window", {
+    win <- GenomicRanges::GRanges(c("chr1:1-200000", "chr2:5001-90000"))
+    ## 20 pairs: odd-width and even-width regions, half-integer and integer centre distances,
+    ## region2 on either side of region1, on two chromosomes
+    set.seed(3)
+    s1 <- c(sample(20000:180000, 14), sample(20000:80000, 6))
+    w1 <- sample(150:450, 20)
+    w2 <- sample(150:450, 20)
+    dd <- sample(c(-1, 1), 20, replace = TRUE) * sample(1000:9000, 20)
+    chr <- rep(c("chr1", "chr2"), c(14, 6))
+    r1 <- GenomicRanges::GRanges(chr, IRanges::IRanges(s1, width = w1))
+    r2 <- GenomicRanges::GRanges(chr, IRanges::IRanges(s1 + dd, width = w2))
+    peaks <- c(r1, r2, GenomicRanges::GRanges(chr, IRanges::IRanges(s1 + 3 * dd, width = 300)))
+    gap <- 1000
+    cp <- modControlPairs(r1, r2, window = win, exclude = peaks, n = 20, gap = gap, seed = 1)
+    expect_equal(nrow(cp), 400)
+    expect_equal(sort(unique(cp$control)), 1:20)
+    g1 <- GenomicRanges::GRanges(cp$seqnames, IRanges::IRanges(cp$start1, cp$end1))
+    g2 <- GenomicRanges::GRanges(cp$seqnames, IRanges::IRanges(cp$start2, cp$end2))
+    ## A1: no control region within `gap` bp of `exclude`
+    expect_false(any(IRanges::overlapsAny(GenomicRanges::resize(g1, GenomicRanges::width(g1) + 2 * gap, fix = "center"), peaks)))
+    expect_false(any(IRanges::overlapsAny(GenomicRanges::resize(g2, GenomicRanges::width(g2) + 2 * gap, fix = "center"), peaks)))
+    ## A2: centre distance within 0.5 bp, same side; the distance column is the pair's
+    i <- as.integer(cp$pair_id)
+    cen <- function(s, e) (s + e) / 2
+    d_in <- cen(GenomicRanges::start(r2), GenomicRanges::end(r2)) - cen(GenomicRanges::start(r1), GenomicRanges::end(r1))
+    d_ct <- cen(cp$start2, cp$end2) - cen(cp$start1, cp$end1)
+    expect_true(all(abs(d_ct - d_in[i]) <= 0.5))
+    expect_true(all(sign(d_ct) == sign(d_in[i])))
+    expect_equal(cp$distance, abs(d_in[i]))
+    ## A3: widths of the regions they stand for
+    expect_equal(GenomicRanges::width(g1), w1[i])
+    expect_equal(GenomicRanges::width(g2), w2[i])
+    ## A4: inside the pair's window, same chromosome
+    expect_equal(cp$seqnames, chr[i])
+    expect_true(all(IRanges::overlapsAny(g1, win, type = "within") & IRanges::overlapsAny(g2, win, type = "within")))
+    ## controls of one pair are distinct placements
+    expect_false(any(duplicated(paste(cp$pair_id, cp$start1))))
+    ## A2/A3: equal widths and whole-number distances give exactly the same distance
+    q1 <- GenomicRanges::GRanges("chr1", IRanges::IRanges(c(50001, 120001), width = 401))
+    q2 <- GenomicRanges::GRanges("chr1", IRanges::IRanges(c(53001, 115001), width = 401))
+    cq <- modControlPairs(q1, q2, window = win[1], n = 10, width = 400, seed = 2)
+    expect_true(all(cq$end1 - cq$start1 + 1 == 400 & cq$end2 - cq$start2 + 1 == 400))
+    expect_equal(cq$start2 - cq$start1, rep(c(3000, -5000), each = 10))
+})
+
+test_that("modControlPairs lists exactly the allowed placements", {
+    ## window 1-3000, pair of 100-bp regions 500 bp apart (starts s and s + 500, s in 1-2401);
+    ## exclude 1201-1300 with gap 1000: a region at s is allowed if s + 99 <= 200 or s >= 2301
+    ## left region allowed for s <= 101 or s >= 2301; right one for s + 500 <= 101 (never) or
+    ## s + 500 >= 2301 -> s in 2301-2401, all 101 placements
+    r1 <- GenomicRanges::GRanges("chr1:20001-20100"); r2 <- GenomicRanges::GRanges("chr1:20501-20600")
+    win <- GenomicRanges::GRanges("chr1:1-3000")
+    ex <- GenomicRanges::GRanges("chr1:1201-1300")
+    expect_error(modControlPairs(r1, r2, window = win, exclude = ex), "no `window` range overlaps")
+    win2 <- c(win, GenomicRanges::GRanges("chr1:20001-20100"))   # the pair needs a window: give it the first one
+    r1b <- GenomicRanges::GRanges("chr1:2501-2600"); r2b <- GenomicRanges::GRanges("chr1:3001-3100")
+    ## r1b overlaps the window; the regions themselves are not excluded here
+    cp <- modControlPairs(r1b, r2b, window = win, exclude = ex, n = 101, seed = 1)
+    expect_equal(sort(cp$start1), 2301:2401)
+    expect_equal(unique(cp$n_allowed), 101)
+    ## one more placement than there is
+    expect_error(modControlPairs(r1b, r2b, window = win, exclude = ex, n = 102, seed = 1),
+                 "pair 1 \\(101 placements\\)")
+    ## the boundary: exactly `gap` bp between control and exclude is allowed, `gap` - 1 is not
+    ex2 <- GenomicRanges::GRanges("chr1:2000-2000")
+    ## (10-bp regions at a and a + 20, window 1-4000: left block a <= 970, right block 3001-3971)
+    al <- function(s) {   # allowed starts by brute force
+        ok <- function(a) a >= 1 && a + 9 <= 4000 && (a + 9 + 1000 < 2000 || a - 1000 > 2000)
+        vapply(s, function(a) ok(a) && ok(a + 20), TRUE)
+    }
+    expect_equal(sum(al(1:4000)), 970 + 971)
+    cp2 <- modControlPairs(GenomicRanges::GRanges("chr1:1-10"), GenomicRanges::GRanges("chr1:21-30"),
+                           window = GenomicRanges::GRanges("chr1:1-4000"), exclude = ex2, n = 1941, gap = 1000, seed = 1)
+    expect_equal(sort(cp2$start1), which(al(1:4000)))
+    expect_true(all(c(970, 3001) %in% cp2$start1))         # right region ends 1000 bp before 2000 / starts 1000 bp after
+    expect_false(any(c(971, 3000) %in% cp2$start1))
+})
+
+test_that("modControlPairs is reproducible with a seed and checks its input", {
+    r1 <- GenomicRanges::GRanges("chr1", IRanges::IRanges(c(10001, 30001), width = 300))
+    r2 <- GenomicRanges::GRanges("chr1", IRanges::IRanges(c(14001, 31501), width = 300))
+    win <- GenomicRanges::GRanges("chr1:1-60000")
+    a <- modControlPairs(r1, r2, window = win, seed = 42)
+    b <- modControlPairs(r1, r2, window = win, seed = 42)
+    expect_identical(a, b)
+    expect_false(identical(a$start1, modControlPairs(r1, r2, window = win, seed = 43)$start1))
+    ## the caller's random numbers are untouched
+    set.seed(99); before <- .Random.seed
+    invisible(modControlPairs(r1, r2, window = win, seed = 1))
+    expect_identical(.Random.seed, before)
+    ## by default the pairs themselves are excluded (with the gap)
+    g <- GenomicRanges::GRanges("chr1", IRanges::IRanges(c(a$start1, a$start2), c(a$end1, a$end2)))
+    expect_false(any(IRanges::overlapsAny(GenomicRanges::resize(g, 300 + 2000, fix = "center"), c(r1, r2))))
+    names(r1) <- c("p1", "p2")
+    expect_equal(unique(modControlPairs(r1, r2, window = win, seed = 1)$pair_id), c("p1", "p2"))
+    expect_error(modControlPairs(r1, r2[1], window = win), "same length")
+    expect_error(modControlPairs(r1, GenomicRanges::GRanges(c("chr1:14001-14300", "chr2:1-300")), window = win), "one chromosome")
+    expect_error(modControlPairs(r1, r2, window = win, n = 0), "positive")
+    ## pair p2 has no room in its window (every placement is within 1000 bp of the pair itself)
+    expect_error(modControlPairs(r1, r2, window = GenomicRanges::GRanges(c("chr1:1-16000", "chr1:29001-33000")), n = 5),
+                 "not enough room for 5 control pairs .* 1 pair\\(s\\): pair p2 \\(0 placements\\)")
+})
+
+test_that("modCooccurrenceTable tests pairs and controls as modCooccurrence does", {
+    r1 <- GenomicRanges::GRanges("chr1:1001-1100"); r2 <- GenomicRanges::GRanges("chr1:3001-3100")
+    set.seed(5)
+    n <- 120
+    z <- stats::rnorm(n)
+    msps <- lapply(seq_len(n), function(i) {
+        o <- stats::runif(4) < stats::plogis(z[i])
+        rbind(if (o[1]) c(1000, 100), if (o[2]) c(3000, 100), if (o[3]) c(4300, 100), if (o[4]) c(5000, 300))
+    })
+    x <- sm_reads_table(msps)
+    ctl <- data.frame(pair_id = "1", control = 1:2, seqnames = "chr1", start1 = c(4301, 1001),
+                      end1 = c(4400, 1100), start2 = c(5001, 1201), end2 = c(5300, 1300), distance = 2000)
+    tb <- modCooccurrenceTable(x, r1, r2, controls = ctl)
+    expect_equal(tb$set, c("pairs", "control", "control"))
+    expect_equal(tb$distance, c(2000, 2000, 2000))
+    for (k in 1:3) {
+        co <- modCooccurrence(x, GenomicRanges::GRanges("chr1", IRanges::IRanges(tb$start1[k], tb$end1[k])),
+                              GenomicRanges::GRanges("chr1", IRanges::IRanges(tb$start2[k], tb$end2[k])))
+        expect_equal(tb$odds_ratio[k], co$odds_ratio)
+        expect_equal(tb$p_value[k], co$p_value)
+        expect_equal(tb$n_reads[k], co$n_reads)
+    }
+    expect_null(tb$adj_p_value)
+    expect_equal(tb$positive[1], tb$odds_ratio[1] > 1 && tb$p_value[1] < 0.05)
+    expect_true(is.na(tb$positive[3]))                     # nothing opens at 1201-1300: not testable
+    sm <- attr(tb, "summary")
+    expect_equal(sm$set, c("pairs", "control"))
+    expect_equal(sm$n_pairs, c(1L, 2L))
+    expect_equal(sm$n_testable, c(1L, 1L))
+    expect_equal(sm$n_positive, c(sum(tb$positive[1]), sum(tb$positive[2])))
+    ## adjusted: positive from the adjusted OR and p
+    ta <- modCooccurrenceTable(x, r1, r2, controls = ctl, adjust = "read", alpha = 0.5)
+    co <- modCooccurrence(x, r1, r2, adjust = "read")
+    expect_equal(ta$adj_odds_ratio[1], co$adj_odds_ratio)
+    expect_equal(ta$adj_p_value[1], co$adj_p_value)
+    expect_equal(ta$positive[1], co$adj_odds_ratio > 1 && co$adj_p_value < 0.5)
+    expect_equal(ta$odds_ratio, tb$odds_ratio)
+    ## controls straight from modControlPairs()
+    cp <- modControlPairs(r1, r2, window = GenomicRanges::GRanges("chr1:1-6000"), width = 100,
+                          gap = 0, n = 3, seed = 1)
+    t2 <- modCooccurrenceTable(x, r1, r2, controls = cp)
+    expect_equal(nrow(t2), 4)
+    expect_equal(attr(t2, "summary")$n_pairs, c(1L, 3L))
+    t0 <- modCooccurrenceTable(x, r1[0], r2[0], controls = cp)   # controls only
+    expect_equal(t0$odds_ratio, t2$odds_ratio[-1])
+    expect_equal(attr(t0, "summary")$set, "control")
+    expect_error(modCooccurrenceTable(x, r1, r2, controls = data.frame(a = 1)), "modControlPairs")
+})

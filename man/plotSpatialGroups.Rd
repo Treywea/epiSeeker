@@ -4,7 +4,7 @@
 \alias{plotSpatialGroups}
 \title{Plot spots of a spatial assay by group or value}
 \usage{
-plotSpatialGroups(coords, groups = NULL, value = NULL, size = 1.5)
+plotSpatialGroups(coords, groups = NULL, value = NULL, size = 1.5, ncol = NULL)
 }
 \arguments{
 \item{coords}{data.frame with `barcode`, `x`, `y` (e.g. from [readSpotPositions()]), and
@@ -13,13 +13,15 @@ optionally `group`}
 \item{groups}{optional barcode -> group (named vector or data.frame, as in
 [fragmentsToGroups()]); overrides `coords$group`}
 
-\item{value}{optional named numeric vector by barcode, e.g. fragments per spot; colours the
-spots instead of the groups}
+\item{value}{optional named numeric vector by barcode (e.g. fragments per spot), or a named
+list of such vectors to plot multiple modalities/features side by side with `aplot::plot_list()`}
 
 \item{size}{point size}
+
+\item{ncol}{number of columns when `value` is a named list (passed to `aplot::plot_list()`)}
 }
 \value{
-a `ggplot`
+a `ggplot`, or an `aplot` list when `value` is a named list of multiple vectors
 }
 \description{
 Plot spots of a spatial assay by group or value
@@ -27,4 +29,5 @@ Plot spots of a spatial assay by group or value
 \examples{
 pos <- data.frame(barcode = c("a", "b", "c"), x = 1:3, y = 1:3)
 plotSpatialGroups(pos, groups = c(a = "A", b = "A", c = "B"))
+plotSpatialGroups(pos, value = list(RNA = c(a = 1, b = 3, c = 2), ATAC = c(a = 2, b = 1, c = 4)))
 }

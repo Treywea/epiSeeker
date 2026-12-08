@@ -1,5 +1,17 @@
 # epiSeeker 1.1.4
 
++ `modControlPairs(region1, region2, window, exclude, n = 5, width = NULL, gap = 1000, seed = NULL)`
+  draws distance-matched control pairs for pairs of regions: same centre distance (to 0.5 bp)
+  and orientation, inside a window, at least `gap` bp from every range of `exclude` (e.g. all
+  peaks of the locus), drawn uniformly from all allowed placements, with an error naming the
+  pairs that have too few. `modCooccurrenceTable(x, region1, region2, controls, ...)` runs
+  `modCooccurrence()` on the pairs of interest and the control pairs and returns one table with
+  the rate of positive pairs (OR > 1 and p < `alpha`) in each set. This is the recommended check
+  for same-molecule co-opening: per-read openness makes unrelated regions look co-open, and no
+  generic adjustment (per-read covariate, CMH strata, a margin-preserving permutation) was
+  calibrated on a simulated null. On COLO829BL Fiber-seq the control pairs give the baseline
+  against which the 44 FIRE-element pairs are read (2026-12-03).
+
 + `seqAssayQC(x, assay)` checks, without a model, whether an annotated peak set looks like the
   assay it is said to be: its promoter fraction (within 1 kb of a TSS), median width and
   gene-body fraction against the ranges of ENCODE peak sets of that assay (TF ChIP-seq, eight
