@@ -21,7 +21,8 @@ plotGeneTrack(
   highlight_alpha = 0.2,
   OrgDb = NULL,
   show_legend = FALSE,
-  auto_x_axis = TRUE
+  auto_x_axis = TRUE,
+  style = c("arrow", "exon")
 )
 }
 \arguments{
@@ -58,6 +59,8 @@ plotGeneTrack(
 \item{show_legend}{show legend or not.}
 
 \item{auto_x_axis}{use auto x axis or not.}
+
+\item{style}{`"arrow"` (default, uses `gggenes`) or `"exon"` (draws intron lines and exon blocks without requiring `gggenes`).}
 }
 \value{
 ggplot object

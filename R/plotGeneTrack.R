@@ -17,6 +17,7 @@
 #' @param OrgDb OrgDb for change gene id to gene symbol.
 #' @param show_legend show legend or not.
 #' @param auto_x_axis use auto x axis or not.
+#' @param style `"arrow"` (default, uses `gggenes`) or `"exon"` (draws intron lines and exon blocks without requiring `gggenes`).
 #' @return ggplot object
 #' @importFrom IRanges IRanges
 #' @importFrom IRanges subsetByOverlaps
@@ -40,7 +41,9 @@ plotGeneTrack <- function(txdb, chr, start_pos, end_pos, xlab = "", ylab = "",
                           x_text_size = 10, y_text_size = 10,
                           select_gene = "all", palette = NULL, fromType = "ENTREZID",
                           highlight = NULL, highlight_color = "#c6c3c3", highlight_alpha = 0.2,
-                          OrgDb = NULL, show_legend = FALSE, auto_x_axis = TRUE) {
+                          OrgDb = NULL, show_legend = FALSE, auto_x_axis = TRUE,
+                          style = c("arrow", "exon")) {
+    style <- match.arg(style)
     # Get genes in the region
     win <- GRanges(
         seqnames = chr,
@@ -104,26 +107,79 @@ plotGeneTrack <- function(txdb, chr, start_pos, end_pos, xlab = "", ylab = "",
 
     forward <- NULL
 
-    rlang::check_installed("gggenes", reason = "For ploting genes structure.")
+    if (style == "exon") {
+        if (!nrow(gene_df)) {
+            p <- ggplot() +
+                scale_x_continuous(limits = c(start_pos, end_pos), expand = c(0, 0)) +
+                labs(x = xlab, y = ylab) + theme_classic() +
+                theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(),
+                      axis.line.y = element_blank())
+        } else {
+            gene_df$y <- ifelse(seq_len(nrow(gene_df)) %% 2 == 0, 0.6, 0)
+            gene_df$label_txt <- as.character(gene_df[[legend_label]])
+            txg <- suppressMessages(GenomicFeatures::transcripts(txdb, columns = c("tx_name", "gene_id")))
+            txg <- txg[IRanges::overlapsAny(txg, win) & lengths(txg$gene_id) == 1]
+            ex_df <- data.frame(start = numeric(0), end = numeric(0), y = numeric(0))
+            if (length(txg)) {
+                txg$gid <- as.character(unlist(txg$gene_id))
+                txg <- txg[txg$gid %in% as.character(gene_df$gene_id)]
+                if (length(txg)) {
+                    exl <- suppressMessages(GenomicFeatures::exonsBy(txdb, by = "tx", use.names = TRUE))
+                    txg$nex <- lengths(exl[txg$tx_name])
+                    o <- order(txg$gid, -pmin(txg$nex, 3), GenomicRanges::width(txg))
+                    rep_tx <- txg[o][!duplicated(txg$gid[o])]
+                    ee <- exl[rep_tx$tx_name]
+                    ex_u <- unlist(ee)
+                    ex_gid <- rep(rep_tx$gid, lengths(ee))
+                    ex_df <- data.frame(
+                        start = pmax(GenomicRanges::start(ex_u), start_pos),
+                        end = pmin(GenomicRanges::end(ex_u), end_pos),
+                        y = gene_df$y[match(ex_gid, as.character(gene_df$gene_id))]
+                    )
+                    ex_df <- ex_df[!is.na(ex_df$y) & ex_df$end >= ex_df$start, , drop = FALSE]
+                }
+            }
+            gene_df$mid <- pmin(pmax((gene_df$start + gene_df$end) / 2, start_pos + 0.02 * (end_pos - start_pos)),
+                                end_pos - 0.02 * (end_pos - start_pos))
+            y <- mid <- label_txt <- NULL
+            p <- ggplot() +
+                geom_segment(data = gene_df, aes(x = start, xend = end, y = y, yend = y),
+                             linewidth = 0.35, colour = "#191919") +
+                geom_rect(data = ex_df, aes(xmin = start, xmax = end, ymin = y - 0.16, ymax = y + 0.16),
+                          fill = "#191919") +
+                geom_text(data = gene_df, aes(x = mid, y = y - 0.34, label = label_txt),
+                          size = max(2.2, x_text_size * 0.25), fontface = "italic", colour = "#191919") +
+                scale_x_continuous(limits = c(start_pos, end_pos), expand = c(0, 0)) +
+                scale_y_continuous(limits = c(-0.65, 0.95)) +
+                labs(x = xlab, y = ylab) +
+                theme_classic() +
+                theme(
+                    axis.text.y = element_blank(), axis.ticks.y = element_blank(),
+                    axis.line.y = element_blank(), panel.grid = element_blank(),
+                    axis.text.x = element_text(size = x_text_size)
+                )
+        }
+    } else {
+        rlang::check_installed("gggenes", reason = "For ploting genes structure.")
 
-    if (requireNamespace("gggenes", quietly = TRUE)) {
-        p <- ggplot(gene_df, aes(
-            xmin = start, xmax = end, y = !!rlang::sym(legend_label),
-            forward = forward, fill = !!rlang::sym(legend_label)
-        )) +
-            gggenes::geom_gene_arrow() +
-            coord_cartesian(xlim = c(start_pos, end_pos)) +
-            xlim(c(start_pos, end_pos)) +
-            gggenes::theme_genes() +
-            labs(fill = gsub("_", " ", legend_label), x = xlab, y = ylab) +
-            theme(
-                panel.grid.minor = element_blank(),
-                axis.line = element_line(colour = "black"),
-                panel.border = element_blank(),
-                plot.title = element_text(hjust = 0.5),
-                axis.text.x = element_text(size = x_text_size),
-                axis.text.y = element_text(size = y_text_size)
-            )
+        if (requireNamespace("gggenes", quietly = TRUE)) {
+            p <- ggplot(gene_df, aes(
+                xmin = start, xmax = end, y = !!rlang::sym(legend_label),
+                forward = forward, fill = !!rlang::sym(legend_label)
+            )) +
+                gggenes::geom_gene_arrow() +
+                coord_cartesian(xlim = c(start_pos, end_pos)) +
+                gggenes::theme_genes() +
+                labs(fill = gsub("_", " ", legend_label), x = xlab, y = ylab) +
+                theme(
+                    panel.grid.minor = element_blank(),
+                    axis.line = element_line(colour = "black"),
+                    panel.border = element_blank(),
+                    plot.title = element_text(hjust = 0.5),
+                    axis.text.x = element_text(size = x_text_size),
+                    axis.text.y = element_text(size = y_text_size)
+                )
+        }
     }
 
 

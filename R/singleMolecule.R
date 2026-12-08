@@ -719,24 +719,40 @@ modCooccurrenceTable <- function(x, region1, region2, controls = NULL, type = "m
     stats::setNames(val, ids)
 }
 
-#' Plot reads over a region
+#' Plot single-molecule modification reads over a genomic region
 #'
-#' One row per read over `region`: the read extent in grey, nucleosomes, MSPs (FIREs darker),
-#' and modified bases as points; optional `peaks` (for example FIRE peaks or ChIP peaks) are
-#' drawn as a band above the reads.
+#' Visualizes per-read modification calls from [readModCalls()] (PacBio Fiber-seq, ONT/PacBio
+#' `modkit` 5mC/5hmC/m6A, or other long-read chromatin assays) over `region`: one row per read
+#' with optional focal sorting (`order_region`), highlight boxes (`highlight`), and multi-track
+#' composition via `aplot` (aggregate openness / base-modification summaries, motif hits, and
+#' exon-intron gene models via [plotGeneTrack()]).
 #'
 #' @param x per-read calls from [readModCalls()].
-#' @param region a `GRanges` of length one.
-#' @param types call types to draw.
-#' @param peaks optional `GRanges` drawn above the reads.
-#' @param max_reads at most this many reads are drawn: those covering most of `region`.
-#' @param order_by `"start"`, or `"open"` to sort reads by the fraction of the region covered by
-#'   MSPs.
-#' @return a ggplot object.
+#' @param region a `GRanges` of length one defining the genomic window.
+#' @param types call types to draw (e.g. `c("nuc", "msp", "m6A", "5mC")`).
+#' @param peaks optional `GRanges` drawn as peak markers above the reads (or on the aggregate track).
+#' @param max_reads maximum number of reads to draw (selecting reads covering most of `region`).
+#' @param order_by `"start"`, or `"open"` to sort reads by openness/modification level over
+#'   `order_region` (or `region` when `order_region` is `NULL`).
+#' @param order_region optional `GRanges` of length one used for `order_by = "open"` sorting
+#'   (for example, sorting reads across a 4 kb locus by openness at a 450 bp promoter element).
+#' @param highlight optional `GRanges` (or length-2 numeric `c(start, end)`) drawn as dashed
+#'   highlight band(s) across the read stack and companion tracks.
+#' @param show_aggregate logical; if `TRUE`, stacks aggregate binned interval openness (`msp`)
+#'   and/or base-level modification fraction (`5mC`) above the read stack using `aplot`.
+#' @param aggregate_bin integer bin width in bp for the aggregate interval openness track (default 200).
+#' @param motifs optional `GRanges` of motif hits (with optional `motif` metadata column) stacked
+#'   as a tick track using `aplot`.
+#' @param txdb optional `TxDb` object; when supplied, appends an exon-intron gene track via
+#'   [plotGeneTrack()] (`style = "exon"`).
+#' @param OrgDb optional `OrgDb` (or package name) passed to [plotGeneTrack()] for gene symbols.
+#' @return a `ggplot` object, or an `aplot` composite when companion tracks are requested.
 #' @importFrom ggplot2 ggplot aes geom_segment geom_rect geom_point scale_fill_manual scale_colour_manual labs theme_classic theme element_blank
 #' @export
 plotModReads <- function(x, region, types = c("nuc", "msp", "m6A", "5mC"), peaks = NULL,
-                         max_reads = 200, order_by = c("start", "open")) {
+                         max_reads = 200, order_by = c("start", "open"),
+                         order_region = NULL, highlight = NULL, show_aggregate = FALSE,
+                         aggregate_bin = 200L, motifs = NULL, txdb = NULL, OrgDb = NULL) {
     order_by <- match.arg(order_by)
     reads <- metadata(x)$reads
     rg <- GRanges(reads$chr, IRanges(reads$start, reads$end))
@@ -744,14 +760,19 @@ plotModReads <- function(x, region, types = c("nuc", "msp", "m6A", "5mC"), peaks
     reads <- reads[keep, , drop = FALSE]
     if (!nrow(reads)) stop("no reads overlap `region`.")
     if (nrow(reads) > max_reads) {
-        ## keep the reads covering most of the region, not the first by start (all clipped at its left edge)
         cover <- pmin(reads$end, GenomicRanges::end(region)) - pmax(reads$start, GenomicRanges::start(region))
         reads <- reads[order(-cover, reads$start)[seq_len(max_reads)], , drop = FALSE]
     }
     if (order_by == "open") {
-        open <- modReadMatrix(x[x$read_id %in% reads$read_id], region, type = "msp")
-        reads$score <- open[match(reads$read_id, rownames(open)), 1]
-        reads <- reads[order(-reads$score, reads$start, na.last = TRUE), , drop = FALSE]
+        sort_reg <- if (is.null(order_region)) region else order_region
+        sort_type <- if ("msp" %in% types && any(x$type == "msp")) "msp" else types[types %in% unique(x$type)][1]
+        if (!is.na(sort_type)) {
+            open <- modReadMatrix(x[x$read_id %in% reads$read_id], sort_reg, type = sort_type)
+            reads$score <- open[match(reads$read_id, rownames(open)), 1]
+            reads <- reads[order(-reads$score, reads$start, na.last = TRUE), , drop = FALSE]
+        } else {
+            reads <- reads[order(reads$start), , drop = FALSE]
+        }
     } else {
         reads <- reads[order(reads$start), , drop = FALSE]
     }
@@ -759,6 +780,7 @@ plotModReads <- function(x, region, types = c("nuc", "msp", "m6A", "5mC"), peaks
     reads$y <- seq_len(nrow(reads))
     lo <- GenomicRanges::start(region)
     hi <- GenomicRanges::end(region)
+    chr_nm <- as.character(GenomicRanges::seqnames(region))[1]
     y <- x[x$read_id %in% reads$read_id & x$type %in% types & overlapsAny(x, region, ignore.strand = TRUE)]
     d <- as.data.frame(y)
     d$y <- reads$y[match(d$read_id, reads$read_id)]
@@ -769,18 +791,34 @@ plotModReads <- function(x, region, types = c("nuc", "msp", "m6A", "5mC"), peaks
     pts <- d[d$type %in% .sm_base_types & d$modified %in% TRUE, , drop = FALSE]
     reads$s <- pmax(reads$start, lo)
     reads$e <- pmin(reads$end, hi)
-    start <- end <- s <- e <- what <- type <- NULL
+
+    hl_df <- NULL
+    if (!is.null(highlight)) {
+        if (is(highlight, "GRanges")) {
+            hl <- highlight[overlapsAny(highlight, region, ignore.strand = TRUE)]
+            if (length(hl)) hl_df <- data.frame(xmin = pmax(GenomicRanges::start(hl), lo),
+                                                xmax = pmin(GenomicRanges::end(hl), hi))
+        } else if (is.numeric(highlight) && length(highlight) == 2) {
+            hl_df <- data.frame(xmin = max(highlight[1], lo), xmax = min(highlight[2], hi))
+        }
+    }
+
+    start <- end <- s <- e <- what <- type <- xmin <- xmax <- NULL
     p <- ggplot() +
-        geom_segment(data = reads, aes(x = s, xend = e, y = y, yend = y), colour = "grey80", linewidth = 0.3)
+        geom_segment(data = reads, aes(x = s, xend = e, y = y, yend = y), colour = "grey85", linewidth = 0.25)
     if (nrow(ivl)) {
-        p <- p + geom_rect(data = ivl, aes(xmin = start, xmax = end, ymin = y - 0.4, ymax = y + 0.4, fill = what)) +
-            scale_fill_manual(values = c(nucleosome = "grey60", MSP = "#9ecae1", FIRE = "#08519c"), name = NULL)
+        p <- p + geom_rect(data = ivl, aes(xmin = start, xmax = end, ymin = y - 0.42, ymax = y + 0.42, fill = what)) +
+            scale_fill_manual(values = c(nucleosome = "#9d9d9d", MSP = "#257de0", FIRE = "#08519c"), name = NULL)
     }
     if (nrow(pts)) {
-        p <- p + geom_point(data = pts, aes(x = start, y = y, colour = type), size = 0.3, shape = 15) +
-            scale_colour_manual(values = c(m6A = "#e6550d", `5mC` = "#756bb1", `5hmC` = "#31a354"), name = NULL)
+        p <- p + geom_point(data = pts, aes(x = start, y = y, colour = type), size = 0.25, alpha = 0.65, shape = 15) +
+            scale_colour_manual(values = c(m6A = "#e6550d", `5mC` = "#7b4fbf", `5hmC` = "#31a354"), name = NULL)
     }
-    if (!is.null(peaks)) {
+    if (!is.null(hl_df) && nrow(hl_df)) {
+        p <- p + geom_rect(data = hl_df, aes(xmin = xmin, xmax = xmax), ymin = -Inf, ymax = Inf,
+                           fill = NA, colour = "#f47230", linewidth = 0.35, linetype = "22", inherit.aes = FALSE)
+    }
+    if (!is.null(peaks) && !show_aggregate) {
         pk <- as.data.frame(peaks[overlapsAny(peaks, region, ignore.strand = TRUE)])
         if (nrow(pk)) {
             top <- nrow(reads) + 1.5
@@ -788,6 +826,116 @@ plotModReads <- function(x, region, types = c("nuc", "msp", "m6A", "5mC"), peaks
                                ymin = top, ymax = top + 1.5, fill = "black", inherit.aes = FALSE)
         }
     }
-    p + labs(x = paste0(as.character(GenomicRanges::seqnames(region)), " position"), y = "reads") +
+    p <- p + scale_x_continuous(limits = c(lo, hi), expand = c(0, 0)) +
+        labs(x = paste0(chr_nm, " position"), y = sprintf("%d reads", nrow(reads))) +
         theme_classic() + theme(axis.text.y = element_blank(), axis.ticks.y = element_blank())
+
+    has_extra <- isTRUE(show_aggregate) || !is.null(motifs) || !is.null(txdb)
+    if (!has_extra) return(p)
+
+    ## Build companion tracks and align with aplot
+    tracks <- list()
+    heights <- numeric(0)
+    nox <- theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
+                 axis.title.x = element_blank(), axis.line.x = element_blank())
+    add_hl <- function(g) {
+        if (!is.null(hl_df) && nrow(hl_df)) {
+            g <- g + geom_rect(data = hl_df, aes(xmin = xmin, xmax = xmax), ymin = -Inf, ymax = Inf,
+                               fill = "#eef3fb", colour = NA, inherit.aes = FALSE)
+        }
+        g
+    }
+
+    if (isTRUE(show_aggregate)) {
+        x_win <- x[overlapsAny(x, region, ignore.strand = TRUE)]
+        ## 1. Binned MSP openness track if MSP calls exist
+        if ("msp" %in% types && any(x_win$type == "msp")) {
+            b_st <- seq(lo, hi, by = as.integer(aggregate_bin))
+            b_en <- pmin(b_st + as.integer(aggregate_bin) - 1L, hi)
+            bins_gr <- GRanges(chr_nm, IRanges(b_st, b_en))
+            n_cov <- GenomicRanges::countOverlaps(bins_gr, rg[keep], ignore.strand = TRUE)
+            msp_gr <- x_win[x_win$type == "msp"]
+            hits <- findOverlaps(bins_gr, msp_gr, ignore.strand = TRUE)
+            n_open <- integer(length(bins_gr))
+            if (length(hits)) {
+                sp_r <- split(msp_gr$read_id[subjectHits(hits)], queryHits(hits))
+                n_open[as.integer(names(sp_r))] <- vapply(sp_r, function(v) length(unique(v)), 0L)
+            }
+            bdf <- data.frame(start = b_st, end = b_en, frac = ifelse(n_cov > 0, n_open / n_cov, NA_real_))
+            frac <- NULL
+            p_msp <- add_hl(ggplot()) +
+                geom_rect(data = bdf[!is.na(bdf$frac), , drop = FALSE],
+                          aes(xmin = start, xmax = end, ymin = 0, ymax = frac), fill = "#257de0") +
+                scale_x_continuous(limits = c(lo, hi), expand = c(0, 0)) +
+                scale_y_continuous(limits = c(0, max(c(0.1, bdf$frac), na.rm = TRUE) * 1.12)) +
+                labs(y = "Open
+frac.") + theme_classic() + nox
+            if (!is.null(peaks)) {
+                pk <- as.data.frame(peaks[overlapsAny(peaks, region, ignore.strand = TRUE)])
+                if (nrow(pk)) {
+                    pk$mid <- (pmax(pk$start, lo) + pmin(pk$end, hi)) / 2
+                    ym <- max(c(0.1, bdf$frac), na.rm = TRUE) * 1.06
+                    p_msp <- p_msp + geom_point(data = pk, aes(x = .data$mid, y = ym),
+                                                shape = 25, size = 1.6, fill = "#f47230", colour = "#f47230")
+                }
+            }
+            tracks[[length(tracks) + 1]] <- p_msp
+            heights <- c(heights, 0.45)
+        }
+        ## 2. Aggregate 5mC track if 5mC calls exist
+        if ("5mC" %in% types && any(x_win$type == "5mC")) {
+            bm <- tryCatch(summarizeModCalls(x, type = "5mC"), error = function(e) NULL)
+            if (!is.null(bm)) {
+                rr <- SummarizedExperiment::rowRanges(bm)
+                in_w <- as.character(GenomicRanges::seqnames(rr)) == chr_nm &
+                    GenomicRanges::start(rr) >= lo & GenomicRanges::start(rr) <= hi
+                if (any(in_w)) {
+                    m5 <- data.frame(pos = GenomicRanges::start(rr)[in_w],
+                                     meth = as.numeric(SummarizedExperiment::assay(bm, "Methylation")[in_w, 1]),
+                                     cov = as.numeric(SummarizedExperiment::assay(bm, "Cov")[in_w, 1]))
+                    m5 <- m5[!is.na(m5$meth) & m5$cov >= 1, , drop = FALSE]
+                    if (nrow(m5)) {
+                        pos <- meth <- NULL
+                        p_5mc <- add_hl(ggplot(m5, aes(x = pos, y = meth))) +
+                            geom_point(size = 0.45, colour = "#7b4fbf", alpha = 0.65) +
+                            scale_x_continuous(limits = c(lo, hi), expand = c(0, 0)) +
+                            scale_y_continuous(limits = c(0, 1), breaks = c(0, 0.5, 1)) +
+                            labs(y = "5mC") + theme_classic() + nox
+                        tracks[[length(tracks) + 1]] <- p_5mc
+                        heights <- c(heights, 0.40)
+                    }
+                }
+            }
+        }
+    }
+
+    if (!is.null(motifs)) {
+        mt <- motifs[overlapsAny(motifs, region, ignore.strand = TRUE)]
+        mdf <- as.data.frame(mt)
+        if (nrow(mdf)) {
+            mdf$mid <- (pmax(mdf$start, lo) + pmin(mdf$end, hi)) / 2
+            mdf$motif_lab <- if ("motif" %in% names(mdf)) as.character(mdf$motif) else "motif"
+            p_mot <- add_hl(ggplot(mdf, aes(x = .data$mid, y = .data$motif_lab, colour = .data$motif_lab))) +
+                geom_point(shape = "|", size = 2.6, show.legend = FALSE) +
+                scale_x_continuous(limits = c(lo, hi), expand = c(0, 0)) +
+                labs(y = "Motifs") + theme_classic() + nox
+            tracks[[length(tracks) + 1]] <- p_mot
+            heights <- c(heights, 0.25)
+        }
+    }
+
+    ## Main read stack
+    p_main <- if (!is.null(txdb)) p + nox else p
+    tracks[[length(tracks) + 1]] <- p_main
+    heights <- c(heights, 1.4)
+
+    if (!is.null(txdb)) {
+        p_g <- plotGeneTrack(txdb = txdb, chr = chr_nm, start_pos = lo, end_pos = hi,
+                             OrgDb = OrgDb, xlab = paste0(chr_nm, " position"), ylab = "Genes",
+                             style = "exon")
+        tracks[[length(tracks) + 1]] <- p_g
+        heights <- c(heights, 0.35)
+    }
+
+    aplot::plot_list(gglist = tracks, ncol = 1, heights = heights)
 }

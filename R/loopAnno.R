@@ -286,6 +286,9 @@ annotateLoops <- function(loops, TxDb = NULL, tssRegion = c(-3000, 3000), level 
 #'   anchors the peak is in. Default `FALSE`.
 #' @param annoDb optional annotation package or `OrgDb`; with `anchor_flank` or
 #'   `distal_distance`, adds `loop_symbols` and `nearest_symbol` for the gene ids
+#' @param count_bystanders logical; if `TRUE` (requires `TxDb`), adds `min_skipped_genes`, the
+#'   minimum number of distinct gene TSSs lying strictly between each distal peak midpoint and
+#'   its loop-linked target gene TSSs (`NA` for promoter peaks or peaks with no loop genes). Default `FALSE`.
 #' @return a data frame with one row per peak, in the order of `peak`: coordinates,
 #'   `feature`, `nearest_gene` (and `nearest_symbol` when available), `n_loops`,
 #'   `loop_genes` (and `loop_symbols`), separated by "/", and `link`
@@ -300,7 +303,8 @@ annotateLoops <- function(loops, TxDb = NULL, tssRegion = c(-3000, 3000), level 
 #' }
 #' @export
 linkPeaksToGenes <- function(peak, loops, TxDb = NULL, gene_ids = NULL, anchor_flank = NULL,
-                             distal_distance = NULL, exclude_own_anchor = FALSE, annoDb = NULL) {
+                             distal_distance = NULL, exclude_own_anchor = FALSE, annoDb = NULL,
+                             count_bystanders = FALSE) {
     if (!is(peak, "csAnno")) {
         stop("`peak` must be a csAnno: annotate it with annotateSeq() and the TxDb used for the loops.")
     }
@@ -311,9 +315,9 @@ linkPeaksToGenes <- function(peak, loops, TxDb = NULL, gene_ids = NULL, anchor_f
     i1 <- anchorIds(gi, type = "first")
     i2 <- anchorIds(gi, type = "second")
     reg <- regions(gi)
-    strict <- !is.null(anchor_flank) || !is.null(distal_distance)
-    if (strict && is.null(TxDb)) stop("`anchor_flank` and `distal_distance` need `TxDb`.")
-    if (strict) tss <- .tss_of(TxDb, gene_ids)
+    need_tss <- !is.null(anchor_flank) || !is.null(distal_distance) || isTRUE(count_bystanders)
+    if (need_tss && is.null(TxDb)) stop("`anchor_flank`, `distal_distance` and `count_bystanders` need `TxDb`.")
+    if (need_tss) tss <- .tss_of(TxDb, gene_ids)
 
     ## genes of every anchor: stored by annotateLoops(), or from transcript starts
     anchor_genes <- if (!is.null(anchor_flank)) {
@@ -386,6 +390,9 @@ linkPeaksToGenes <- function(peak, loops, TxDb = NULL, gene_ids = NULL, anchor_f
         if (!is.null(distal_distance)) out$nearest_symbol <- unname(sym[nearest])
     }
     out$link <- factor(link, levels = .link_classes)
+    if (isTRUE(count_bystanders)) {
+        out$min_skipped_genes <- .count_bystander_genes(pg, loop_genes, in_promoter, tss)
+    }
     rownames(out) <- NULL
     out
 }
@@ -512,4 +519,273 @@ as.data.frame.loopAnno <- function(x, row.names = NULL, optional = FALSE, ...) {
                end1 = GenomicRanges::end(a1), seqnames2 = as.character(GenomicRanges::seqnames(a2)),
                start2 = GenomicRanges::start(a2), end2 = GenomicRanges::end(a2),
                as.data.frame(mc, optional = TRUE), stringsAsFactors = FALSE, check.names = FALSE)
+}
+
+
+#' Plot 3D chromatin loops and companion tracks over a genomic region
+#'
+#' Draws parabolic arcs for chromatin loops (`loopAnno` or `GInteractions`) within `region`,
+#' optionally stacked via `aplot` with inverted comparison loops (`compare_loops`, e.g. Hi-C vs
+#' ChIA-PET), open-chromatin `peaks`, perturbation/score `features` (such as CRISPRi effect-size
+#' bubbles), and an exon-intron gene track ([plotGeneTrack()]).
+#'
+#' @param loops a [loopAnno-class] object, `GInteractions`, or anything accepted by [readLoops()].
+#' @param region a `GRanges` of length one defining the genomic window.
+#' @param compare_loops optional second loop set drawn as inverted dashed arcs below the primary track.
+#' @param highlight optional logical vector (same length as `loops`), metadata column name of
+#'   logical/character values, or `GRanges` of target intervals to highlight loops touching them.
+#' @param peaks optional `GRanges` drawn as a genomic interval track (e.g. ATAC-seq peaks).
+#' @param features optional `GRanges` or `data.frame` (with `start`, `end`) drawn as a point/bubble
+#'   track (e.g. CRISPRi tested elements).
+#' @param feature_y optional column name in `features` for y-axis grouping (default constant row).
+#' @param feature_size optional column name in `features` for bubble size.
+#' @param feature_colour optional column name in `features` for bubble fill/colour.
+#' @param txdb optional `TxDb` object; when supplied, appends an exon-intron gene track via
+#'   [plotGeneTrack()] (`style = "exon"`).
+#' @param OrgDb optional `OrgDb` (or package name) passed to [plotGeneTrack()] for gene symbols.
+#' @param max_loops maximum number of loops drawn per track (default 500, longest/highest kept first).
+#' @param n_points integer number of interpolation points per parabolic arc (default 50).
+#' @return a `ggplot` object, or an `aplot` composite when companion tracks are supplied.
+#' @seealso [annotateLoops()], [plotLoopAnno()], [plotLoopLinks()], [plotGeneTrack()]
+#' @examples
+#' gi <- InteractionSet::GInteractions(
+#'     GenomicRanges::GRanges("chr11", IRanges::IRanges(c(5240000, 5260000), width = 1000)),
+#'     GenomicRanges::GRanges("chr11", IRanges::IRanges(c(5280000, 5295000), width = 1000))
+#' )
+#' plotLoopRegion(gi, GenomicRanges::GRanges("chr11:5220000-5310000"))
+#' @importFrom ggplot2 geom_path
+#' @export
+plotLoopRegion <- function(loops, region, compare_loops = NULL, highlight = NULL,
+                           peaks = NULL, features = NULL, feature_y = NULL,
+                           feature_size = NULL, feature_colour = NULL,
+                           txdb = NULL, OrgDb = NULL, max_loops = 500L, n_points = 50L) {
+    gi <- readLoops(loops)
+    lo <- GenomicRanges::start(region)[1]
+    hi <- GenomicRanges::end(region)[1]
+    chr_nm <- as.character(GenomicRanges::seqnames(region))[1]
+
+    make_arcs <- function(g, up = TRUE, hl = NULL) {
+        a1 <- InteractionSet::anchors(g, type = "first")
+        a2 <- InteractionSet::anchors(g, type = "second")
+        same_chr <- as.character(GenomicRanges::seqnames(a1)) == chr_nm &
+            as.character(GenomicRanges::seqnames(a2)) == chr_nm
+        m1 <- (GenomicRanges::start(a1) + GenomicRanges::end(a1)) / 2
+        m2 <- (GenomicRanges::start(a2) + GenomicRanges::end(a2)) / 2
+        touch <- same_chr & ((m1 >= lo & m1 <= hi) | (m2 >= lo & m2 <= hi))
+        in_w <- same_chr & m1 >= lo & m1 <= hi & m2 >= lo & m2 <= hi
+        n_leave <- sum(touch) - sum(in_w)
+        idx <- which(in_w)
+        if (!length(idx)) return(list(df = data.frame(), n_in = 0L, n_leave = n_leave))
+        if (length(idx) > max_loops) idx <- idx[seq_len(max_loops)]
+        cls <- rep("other", length(idx))
+        if (!is.null(hl)) {
+            if (is.logical(hl) && length(hl) == length(g)) {
+                cls <- ifelse(hl[idx], "highlighted", "other")
+            } else if (is.character(hl) && length(hl) == 1 && hl %in% names(mcols(g))) {
+                cls <- as.character(mcols(g)[[hl]][idx])
+            } else if (is(hl, "GRanges")) {
+                hit <- IRanges::overlapsAny(a1[idx], hl, ignore.strand = TRUE) |
+                    IRanges::overlapsAny(a2[idx], hl, ignore.strand = TRUE)
+                cls <- ifelse(hit, "highlighted", "other")
+            }
+        }
+        t_seq <- seq(0, 1, length.out = as.integer(n_points))
+        rows <- lapply(seq_along(idx), function(k) {
+            i <- idx[k]
+            x_v <- m1[i] + (m2[i] - m1[i]) * t_seq
+            h_v <- abs(m2[i] - m1[i])
+            y_v <- 4 * h_v * t_seq * (1 - t_seq) * (if (up) 1 else -1)
+            data.frame(id = k, x = x_v, y = y_v, cls = cls[k], stringsAsFactors = FALSE)
+        })
+        list(df = do.call(rbind, rows), n_in = length(idx), n_leave = n_leave)
+    }
+
+    xsc <- scale_x_continuous(limits = c(lo, hi), expand = c(0, 0))
+    nox <- theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
+                 axis.title.x = element_blank(), axis.line.x = element_blank())
+    noy <- theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(),
+                 axis.line.y = element_blank(), panel.grid = element_blank())
+
+    ap <- make_arcs(gi, up = TRUE, hl = highlight)
+    x <- y <- id <- cls <- NULL
+    p_arc <- ggplot() + geom_hline(yintercept = 0, colour = "#d0d0d0", linewidth = 0.25)
+    if (nrow(ap$df)) {
+        if (length(unique(ap$df$cls)) > 1) {
+            p_arc <- p_arc +
+                ggplot2::geom_path(data = ap$df[ap$df$cls == "other", , drop = FALSE],
+                                   aes(x = x, y = y, group = id, colour = cls), linewidth = 0.25, alpha = 0.5) +
+                ggplot2::geom_path(data = ap$df[ap$df$cls != "other", , drop = FALSE],
+                                   aes(x = x, y = y, group = id, colour = cls), linewidth = 0.5) +
+                scale_colour_manual(values = c(highlighted = "#257de0", other = "#b5b5b5"), name = NULL)
+        } else {
+            p_arc <- p_arc +
+                ggplot2::geom_path(data = ap$df, aes(x = x, y = y, group = id),
+                                   colour = "#257de0", linewidth = 0.4, alpha = 0.7)
+        }
+    }
+    p_arc <- p_arc + xsc + labs(y = "Loops", x = paste0(chr_nm, " position")) + theme_classic() + noy
+
+    has_extra <- !is.null(compare_loops) || !is.null(peaks) || !is.null(features) || !is.null(txdb)
+    if (!has_extra) return(p_arc)
+
+    tracks <- list(p_arc + nox)
+    heights <- c(1.6)
+
+    if (!is.null(compare_loops)) {
+        ac <- make_arcs(readLoops(compare_loops), up = FALSE, hl = NULL)
+        p_cmp <- ggplot() + geom_hline(yintercept = 0, colour = "#d0d0d0", linewidth = 0.25)
+        if (nrow(ac$df)) {
+            p_cmp <- p_cmp + ggplot2::geom_path(data = ac$df, aes(x = x, y = y, group = id),
+                                                colour = "#666666", linewidth = 0.4, linetype = "22")
+        }
+        p_cmp <- p_cmp + xsc + labs(y = "Compare") + theme_classic() + nox + noy
+        tracks[[length(tracks) + 1]] <- p_cmp
+        heights <- c(heights, 0.7)
+    }
+
+    if (!is.null(peaks)) {
+        pk <- as.data.frame(peaks[IRanges::overlapsAny(peaks, region, ignore.strand = TRUE)])
+        p_pk <- ggplot() + xsc + labs(y = "Peaks") + theme_classic() + nox + noy
+        if (nrow(pk)) {
+            p_pk <- p_pk + geom_rect(data = pk, aes(xmin = pmax(.data$start, lo), xmax = pmin(.data$end, hi),
+                                                    ymin = 0, ymax = 1), fill = "#666666")
+        }
+        tracks[[length(tracks) + 1]] <- p_pk
+        heights <- c(heights, 0.25)
+    }
+
+    if (!is.null(features)) {
+        fdf <- if (is(features, "GRanges")) as.data.frame(features[IRanges::overlapsAny(features, region, ignore.strand = TRUE)]) else as.data.frame(features)
+        fdf <- fdf[fdf$end >= lo & fdf$start <= hi, , drop = FALSE]
+        fdf$mid <- (pmax(fdf$start, lo) + pmin(fdf$end, hi)) / 2
+        fdf$.y <- if (!is.null(feature_y) && feature_y %in% names(fdf)) fdf[[feature_y]] else "feature"
+        p_ft <- ggplot(fdf, aes(x = .data$mid, y = .data$.y)) +
+            xsc + labs(y = "Features") + theme_classic() + nox
+        if (!is.null(feature_size) && feature_size %in% names(fdf) &&
+            !is.null(feature_colour) && feature_colour %in% names(fdf)) {
+            p_ft <- p_ft + geom_point(aes(size = .data[[feature_size]], colour = .data[[feature_colour]]))
+        } else if (!is.null(feature_colour) && feature_colour %in% names(fdf)) {
+            p_ft <- p_ft + geom_point(aes(colour = .data[[feature_colour]]), size = 2)
+        } else {
+            p_ft <- p_ft + geom_point(colour = "#257de0", size = 2)
+        }
+        tracks[[length(tracks) + 1]] <- p_ft
+        heights <- c(heights, 0.9)
+    }
+
+    if (!is.null(txdb)) {
+        p_g <- plotGeneTrack(txdb = txdb, chr = chr_nm, start_pos = lo, end_pos = hi,
+                             OrgDb = OrgDb, xlab = paste0(chr_nm, " position"), ylab = "Genes",
+                             style = "exon")
+        tracks[[length(tracks) + 1]] <- p_g
+        heights <- c(heights, 0.55)
+    } else {
+        tracks[[length(tracks)]] <- tracks[[length(tracks)]] +
+            labs(x = paste0(chr_nm, " position")) +
+            theme(axis.text.x = element_text(), axis.ticks.x = element_line(),
+                  axis.title.x = element_text(), axis.line.x = element_line())
+    }
+
+    aplot::plot_list(gglist = tracks, ncol = 1, heights = heights)
+}
+
+
+## Count minimum distinct gene TSSs strictly between each distal peak midpoint and its loop target genes
+.count_bystander_genes <- function(pg, loop_genes, in_promoter, tss) {
+    n <- length(pg)
+    ans <- rep(NA_integer_, n)
+    idx <- which(!in_promoter & lengths(loop_genes) > 0L)
+    if (!length(idx)) return(ans)
+    t_chr <- as.character(GenomicRanges::seqnames(tss))
+    t_pos <- GenomicRanges::start(tss)
+    t_gid <- as.character(tss$gene_id)
+    by_chr <- split(seq_along(tss), t_chr)
+    ## representative TSS position per (chr, gene)
+    key <- paste(t_chr, t_gid, sep = "\r")
+    g_med <- tapply(t_pos, key, stats::median)
+    p_chr <- as.character(GenomicRanges::seqnames(pg))
+    p_mid <- as.integer((GenomicRanges::start(pg) + GenomicRanges::end(pg)) / 2)
+    for (i in idx) {
+        ch <- p_chr[i]
+        ci <- by_chr[[ch]]
+        if (is.null(ci) || !length(ci)) next
+        gs <- loop_genes[[i]]
+        gk <- paste(ch, gs, sep = "\r")
+        gpos <- unname(g_med[gk])
+        ok <- !is.na(gpos)
+        if (!any(ok)) next
+        gs <- gs[ok]; gpos <- as.integer(gpos[ok])
+        tp <- t_pos[ci]; tg <- t_gid[ci]
+        sk <- vapply(seq_along(gs), function(j) {
+            lo <- min(p_mid[i], gpos[j]); hi <- max(p_mid[i], gpos[j])
+            if (hi - lo <= 1L) return(0L)
+            hit <- tp > lo & tp < hi & tg != gs[j]
+            length(unique(tg[hit]))
+        }, 0L)
+        ans[i] <- min(sk)
+    }
+    ans
+}
+
+#' Span- and anchor-matched rewiring control for 3D chromatin loops
+#'
+#' Permutes partner anchors strictly within the observed loop anchor pool while preserving
+#' chromosome, per-anchor degree, and approximate loop span (stratified into `span_bins`
+#' logarithmic distance bins). This counterfactual null tests whether functional enhancer-gene
+#' enrichment of observed loops comes from specific partner wiring or from active anchor
+#' placement and genomic distance alone (symmetric companion to [modControlPairs()]).
+#'
+#' @param loops a [loopAnno-class] object, `GInteractions`, or anything accepted by [readLoops()].
+#' @param span_bins integer number of logarithmic genomic-span quantile bins per chromosome
+#'   within which partner anchors are rewired (default 50).
+#' @param n_draws integer number of independent rewired loop sets to generate (default 1).
+#' @param seed optional integer seed for reproducibility (caller RNG state is restored).
+#' @return when `n_draws == 1`, a `GInteractions` object; when `n_draws > 1`, a list of
+#'   `n_draws` `GInteractions` objects.
+#' @seealso [annotateLoops()], [linkPeaksToGenes()], [modControlPairs()]
+#' @examples
+#' gi <- InteractionSet::GInteractions(
+#'     GenomicRanges::GRanges("chr11", IRanges::IRanges(seq(1e5, 5e5, by = 5e4), width = 1000)),
+#'     GenomicRanges::GRanges("chr11", IRanges::IRanges(seq(1.5e5, 5.5e5, by = 5e4), width = 1000))
+#' )
+#' rewireLoops(gi, span_bins = 2, seed = 1)
+#' @export
+rewireLoops <- function(loops, span_bins = 50L, n_draws = 1L, seed = NULL) {
+    gi <- readLoops(loops)
+    n_draws <- as.integer(n_draws)
+    span_bins <- max(1L, as.integer(span_bins))
+    if (length(n_draws) != 1L || is.na(n_draws) || n_draws < 1L) stop("`n_draws` must be a positive integer.")
+    a1 <- InteractionSet::anchors(gi, type = "first")
+    a2 <- InteractionSet::anchors(gi, type = "second")
+    same_chr <- as.character(GenomicRanges::seqnames(a1)) == as.character(GenomicRanges::seqnames(a2))
+    gi <- gi[same_chr]
+    if (!length(gi)) stop("no intrachromosomal loops to rewire.")
+    a1 <- InteractionSet::anchors(gi, type = "first")
+    a2 <- InteractionSet::anchors(gi, type = "second")
+    chr <- as.character(GenomicRanges::seqnames(a1))
+    m1 <- (GenomicRanges::start(a1) + GenomicRanges::end(a1)) / 2
+    m2 <- (GenomicRanges::start(a2) + GenomicRanges::end(a2)) / 2
+    span <- pmax(1, abs(m2 - m1))
+    ls <- log(span)
+    br <- unique(stats::quantile(ls, probs = seq(0, 1, length.out = span_bins + 1L), names = FALSE))
+    sbin <- if (length(br) > 2L) cut(ls, br, include.lowest = TRUE, labels = FALSE) else rep(1L, length(gi))
+    grp <- split(seq_along(gi), paste(chr, sbin, sep = ":"))
+
+    if (!is.null(seed)) {
+        genv <- globalenv()
+        old <- if (exists(".Random.seed", envir = genv, inherits = FALSE)) get(".Random.seed", envir = genv) else NULL
+        on.exit(if (is.null(old)) rm(".Random.seed", envir = genv) else assign(".Random.seed", old, envir = genv), add = TRUE)
+        set.seed(seed)
+    }
+
+    one_draw <- function() {
+        new_i2 <- seq_along(gi)
+        for (idx in grp) {
+            if (length(idx) >= 2L) new_i2[idx] <- idx[sample.int(length(idx))]
+        }
+        InteractionSet::GInteractions(a1, a2[new_i2])
+    }
+
+    if (n_draws == 1L) return(one_draw())
+    lapply(seq_len(n_draws), function(k) one_draw())
 }

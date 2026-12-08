@@ -145,7 +145,7 @@ enrichAnnoOverlap <- function(queryPeak, targetPeak, TxDb = NULL, pAdjustMethod 
 #' question, split both sets by strand and call the function once per strand.
 #'
 #' @title enrichPeakOverlap
-#' @param queryPeak query bed file or GRanges object
+#' @param queryPeak query bed file, GRanges object, or a named list / GRangesList of query peak sets (runs pairwise enrichment across all queries and adjusts p-values across all query-target pairs)
 #' @param targetPeak target bed file(s) or folder that containing bed files or a list of GRanges objects
 #' @param TxDb TxDb
 #' @param pAdjustMethod pvalue adjustment method
@@ -238,6 +238,36 @@ enrichPeakOverlap <- function(queryPeak, targetPeak, TxDb = NULL, pAdjustMethod 
              "(for example open chromatin of the cell type).")
     }
     TxDb <- loadTxDb(TxDb)
+    if ((is.list(queryPeak) && !is.data.frame(queryPeak) && !is(queryPeak, "GRanges")) ||
+        is(queryPeak, "GRangesList")) {
+        q_list <- as.list(queryPeak)
+        q_names <- names(q_list)
+        if (is.null(q_names) || any(!nzchar(q_names))) q_names <- paste0("query", seq_along(q_list))
+        one_q <- function(i) {
+            r <- enrichPeakOverlap(
+                queryPeak = q_list[[i]], targetPeak = targetPeak, TxDb = TxDb,
+                pAdjustMethod = pAdjustMethod, nShuffle = nShuffle, chainFile = chainFile,
+                pool = pool, mc.cores = 1, verbose = FALSE, symmetric = symmetric,
+                background = background, method = method, strata = strata
+            )
+            df <- as.data.frame(r)
+            df$qSample <- q_names[i]
+            df
+        }
+        rows <- if (Sys.info()[1] == "Windows" || mc.cores <= 1) {
+            lapply(seq_along(q_list), one_q)
+        } else {
+            parallel::mclapply(seq_along(q_list), one_q, mc.cores = mc.cores)
+        }
+        res <- do.call(rbind, rows)
+        rownames(res) <- NULL
+        if (!all(is.na(res$pvalue))) res$p.adjust <- stats::p.adjust(res$pvalue, method = pAdjustMethod)
+        return(.as_peakOverlapResult(res, nShuffle = if (method == "fisher") 0 else nShuffle,
+                                     pool = pool, symmetric = symmetric, pAdjustMethod = pAdjustMethod,
+                                     chainFile = chainFile, TxDb = TxDb,
+                                     null = paste0("multi-query (", length(q_list), " queries), ", method),
+                                     method = method))
+    }
     query.gr <- loadPeak(queryPeak)
     if (is(targetPeak[1], "GRanges") || is(targetPeak[[1]], "GRanges")) {
         ## a single GRanges (or a list of GRanges) is accepted; a bare GRanges

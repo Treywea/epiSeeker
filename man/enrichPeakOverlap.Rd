@@ -21,7 +21,7 @@ enrichPeakOverlap(
 )
 }
 \arguments{
-\item{queryPeak}{query bed file or GRanges object}
+\item{queryPeak}{query bed file, GRanges object, or a named list / GRangesList of query peak sets (runs pairwise enrichment across all queries and adjusts p-values across all query-target pairs)}
 
 \item{targetPeak}{target bed file(s) or folder that containing bed files or a list of GRanges objects}
 
