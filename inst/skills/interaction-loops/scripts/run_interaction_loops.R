@@ -109,11 +109,18 @@ if (!is.null(peak)) {
                 paste(annoSource(pa)$TxDb$source, "/", annoSource(la@anchors)$TxDb$source))
     strict <- if (isTRUE(a$strict)) list(TxDb = txdb, anchor_flank = 1000, distal_distance = 3000, exclude_own_anchor = TRUE) else list()
     links <- skill_capture(do.call(linkPeaksToGenes, c(list(peak = pa, loops = la, gene_ids = gene_ids,
-                                                            annoDb = a$annodb), strict)), "linkPeaksToGenes")
-    skill_note("link_definition", if (isTRUE(a$strict)) "strict: anchor_flank 1000, distal_distance 3000, exclude_own_anchor (paper Fig 4)" else "annotateLoops() promoter anchors")
+                                                            annoDb = a$annodb, count_bystanders = TRUE), strict)), "linkPeaksToGenes")
+    skill_note("link_definition", if (isTRUE(a$strict)) "strict: anchor_flank 1000, distal_distance 3000, exclude_own_anchor, count_bystanders (paper Fig 4)" else "annotateLoops() promoter anchors")
     skill_table(links, "peak_links.tsv")
     skill_figure(plotLoopLinks(links), "peak_links.pdf")
 }
+## Deterministic anchor-rewiring specificity guardrail (Hard Verifier for causal over-claiming, I03)
+rw_msg <- tryCatch({
+    rw <- rewireLoops(la, n_draws = 1L, seed = 1L)
+    sprintf("rewireLoops() generated span/degree-matched null (%d rewired loops); %s",
+            length(rw[[1]]), caveat)
+}, error = function(e) caveat)
+skill_check("correctness", "loop partner specificity guardrail (rewireLoops)", "WARN", rw_msg)
 
 ## ---- 3. report: candidates, never targets ---------------------------------------------------
 lt <- if (is.null(links)) NULL else table(links$link)

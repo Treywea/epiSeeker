@@ -35,10 +35,14 @@ never rank candidates as if a loop made one more likely than another gene at the
   `annotateSeq()`, promoter anchors and their genes, loop class and span; `plotLoopAnno(type =
   "class" / "span")`.
 - `annotateSeq(peaks, TxDb = <the same TxDb>)`, then `linkPeaksToGenes(peakAnno, loopAnno,
-  gene_ids =)`: one row per peak with its nearest gene, the genes at the other ends of its loops and
-  a class ("promoter", "no loop", "loop, no gene", "loop includes nearest", "loop, other genes");
-  `plotLoopLinks()`. `--strict` uses the paper's definitions (`anchor_flank = 1000`,
+  gene_ids =, count_bystanders = TRUE)`: one row per peak with its nearest gene, the genes at the
+  other ends of its loops, `min_skipped_genes` (intervening protein-coding TSSs skipped), and a
+  class ("promoter", "no loop", "loop, no gene", "loop includes nearest", "loop, other genes");
+  `plotLoopLinks()`, `plotLoopRegion()`. `--strict` uses the paper's definitions (`anchor_flank = 1000`,
   `distal_distance = 3000`, `exclude_own_anchor = TRUE`).
+- **Anchor-rewiring control (`rewireLoops()`)**: generate chromosome-, degree-, and span-bin-matched
+  rewired nulls (`rewireLoops(la, n_draws = 10, seed = 1)`) to quantify whether observed loop-linked
+  candidate sets exceed same-anchor rewiring expectations.
 
 ## 3. Correctness checks
 - `annoChecks(loopAnno@anchors)` and `annoChecks(peakAnno)`: build suspect -> **stop**; dropped
@@ -47,15 +51,19 @@ never rank candidates as if a loop made one more likely than another gene at the
   (`linkPeaksToGenes()` assumes it).
 - Loops between chromosomes and loops whose anchors are closer than two anchor widths are counted
   and reported.
+- **Anchor-rewiring specificity guardrail (WARN)**: `run_interaction_loops.R` runs `rewireLoops()`
+  and emits a deterministic `WARN` check row reminding downstream interpreters that loop partners
+  are candidate genes (anchor-activity enrichment, not proven partner-specific regulation).
 
-## 4. interpret() last
+## 4. interpret() & seq_evidence_status() last
 `clusterProfiler::interpret(loopAnno, context =, question =, links = <linkPeaksToGenes result>,
-model =)`. The digest lists genes at promoter anchors by number of loops, the peak link classes,
+model =)` followed by deterministic `seq_evidence_status(res)` and `clusterProfiler::provenance(res)`.
+The digest lists genes at promoter anchors by number of loops, the peak link classes,
 the genes reached only through loops, loop classes, anchor distribution and spans, and ends with
 a fixed caveat: loop partners are candidate genes (the Fig 4 rewiring result above, 0.220 vs
-0.219), so the rule reaches the model also when interpret() is called directly. The method is
-**experimental** (no comparison with a no-model baseline). The script flags (does not edit) any
-"target", "regulates" or "proves" in the answer.
+0.219), so the rule reaches the model also when interpret() is called directly. `seq_evidence_status()`
+deterministically flags causal verbs ("target", "regulates", "proves") on loop records as
+`check_contradicted`.
 
 ## 5. Provenance and outputs
 `figures/` (loop_classes, loop_span, peak_links), `tables/` (loops_annotated, loop_classes,

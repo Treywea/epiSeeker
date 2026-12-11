@@ -207,6 +207,47 @@ if (!is.null(el) && length(el)) {
                     sprintf("%d pairs %s-%s bp apart, %d testable; OR > 1 and p < 0.05: %d unadjusted, %d of %d adjusted%s",
                             nrow(co), a$min_dist, a$max_dist, sum(testable), pos_raw, pos_adj, n_adj,
                             if (n_adj < sum(testable)) "; pairs without an adjusted fit stay confounded by per-read openness" else ""))
+        ## Distance-matched empirical control pairs (Hard Verifier for read-level confounding)
+        ctl_tab <- tryCatch({
+            p1 <- el[pr[, 1]]; p2 <- el[pr[, 2]]
+            win_gr <- GenomicRanges::GRanges(
+                unique(rd$chr),
+                IRanges::IRanges(
+                    vapply(unique(rd$chr), function(cc) min(rd$start[rd$chr == cc]), 0),
+                    vapply(unique(rd$chr), function(cc) max(rd$end[rd$chr == cc]), 0)
+                )
+            )
+            ctl <- modControlPairs(region1 = p1, region2 = p2, window = win_gr,
+                                   exclude = el, n = 3L, gap = 250L, seed = 1L)
+            if (is.data.frame(ctl) && nrow(ctl) > 0L) {
+                modCooccurrenceTable(reads, p1, p2, controls = ctl, type = a$type,
+                                     cutoff = cutoff, adjust = "read", method = "logistic",
+                                     covariate = cv)
+            } else NULL
+        }, error = function(e) {
+            skill_check("correctness", "co-occurrence vs distance-matched control pairs (modControlPairs)", "NOTE",
+                        paste("control pair generation skipped:", conditionMessage(e)))
+            NULL
+        })
+        if (is.data.frame(ctl_tab) && nrow(ctl_tab) > 0L) {
+            ctl_sum <- attr(ctl_tab, "summary")
+            skill_table(ctl_sum, "cooccurrence_controls_summary.tsv")
+            raw_rate <- function(s) {
+                z <- ctl_tab[ctl_tab$set == s & !is.na(ctl_tab$p_value), , drop = FALSE]
+                if (!nrow(z)) NA_real_ else mean(z$odds_ratio > 1 & z$p_value < 0.05)
+            }
+            cand_raw <- raw_rate("pairs")
+            ctrl_raw <- raw_rate("control")
+            cand_adj <- ctl_sum$rate[ctl_sum$set == "pairs"][1]
+            ctrl_adj <- ctl_sum$rate[ctl_sum$set == "control"][1]
+            above_ctl <- is.finite(cand_raw) && is.finite(ctrl_raw) && cand_raw > ctrl_raw
+            skill_check("correctness", "co-occurrence vs distance-matched control pairs (modControlPairs)",
+                        if (above_ctl) "NOTE" else "WARN",
+                        sprintf("candidate positive rate %.1f%% unadjusted (%.1f%% adj) vs distance-matched controls %.1f%% unadjusted (%.1f%% adj); %s",
+                                100 * cand_raw, 100 * cand_adj, 100 * ctrl_raw, 100 * ctrl_adj,
+                                if (above_ctl) "inspect adjusted control overlap before claiming cis-co-opening"
+                                else "candidate rate does not exceed controls: no evidence of cis-co-opening above read-level confounding"))
+        }
         skill_figure(ggplot2::ggplot(co[testable, ], ggplot2::aes(x = log2(.data$odds_ratio_unadjusted), y = log2(.data$odds_ratio_adjusted))) +
                          ggplot2::geom_abline(linetype = 2) + ggplot2::geom_hline(yintercept = 0, colour = "grey60") +
                          ggplot2::geom_point(alpha = 0.6) + ggplot2::theme_minimal() +

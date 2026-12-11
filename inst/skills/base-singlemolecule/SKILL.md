@@ -29,29 +29,30 @@ MSP fraction, and 23% of distance-matched non-FIRE control pairs were "co-open" 
 - Per-read covariate (`tables/reads.tsv`): for `msp` / `nuc`, the fraction of the read **outside
   the elements** covered by that type; for base types, the fraction (modkit) or per-kb count
   (fibertools) of modified calls outside the elements.
-- Pairs of elements 1-10 kb apart: `modCooccurrence(reads, e1, e2, type =, adjust = "read",
-  method = "logistic", covariate = <the per-read covariate, named by read id>)` - the unadjusted
-  Fisher test (`odds_ratio`, `p_value`) and, on the same reads, `glm(open2 ~ open1 + covariate,
-  binomial)` (`adj_odds_ratio`, `adj_p_value`) - `tables/cooccurrence.tsv`.
-- **Distance-matched control pairs**: the adjustment is only as good as its covariate (a noisy one
-  leaves part of the confound, a strongly predictive one over-adjusts). Before calling pairs
-  co-open, run the same test on control pairs at the same distances away from the elements and
-  report their positive rate next to that of the pairs.
-- `plotModReads(reads, region, peaks = elements)`.
+- Pairs of elements 1-10 kb apart: use **`modControlPairs()`** and **`modCooccurrenceTable()`**
+  (`tables/cooccurrence.tsv`, `tables/cooccurrence_summary.tsv`) to test candidate pairs side by
+  side with **distance-matched control pairs** drawn away from the elements, alongside both
+  unadjusted Fisher (`adjust = "none"`) and read-openness-adjusted logistic (`adjust = "read"`,
+  `method = "logistic"`) fits. Parametric null simulations show no generic read-level covariate
+  is fully calibrated across linker densities, so empirical distance-matched controls are the
+  primary calibration check.
+- `plotModReads(reads, region, peaks = elements, order_region =, highlight =, show_aggregate = TRUE)`.
 
 ## 3. Correctness checks
 - **Per-read openness tracks element openness**: median over elements of Spearman(open at the
-  element, covariate) >= 0.1 -> WARN; then unadjusted co-occurrence is confounded and only the
-  adjusted odds ratios speak to elements opening together.
+  element, covariate) >= 0.1 -> WARN; then unadjusted co-occurrence is confounded.
+- **Distance-matched control pairs (`modControlPairs()`)**: if candidate positive rate does not
+  exceed the distance-matched control positive rate, emit **WARN** (`no evidence of cis-co-opening
+  above empirical control rate`) and forbid synergistic co-opening claims.
 - Pairs without an adjusted fit stay confounded (WARN). `modCooccurrence()` returns `NA` when
   fewer than 2 reads span both elements or a margin is empty: "not testable", not "no association".
 - `annoChecks()` of the elements (fewer than 200: build check unreliable); every warning of an
   epiSeeker call as a WARN row.
 
-## 4. interpret() last
+## 4. interpret() & seq_evidence_status() last
 `clusterProfiler::interpret(bm, assay =, context =, question =, TxDb =, annoDb =, model =)` on the
-summarised levels; the co-occurrence table is not part of its digest. Experimental method;
-skipped without a model.
+summarised levels, audited deterministically via `seq_evidence_status(res)` and
+`clusterProfiler::provenance(res)` (zero model calls); skipped without a model.
 
 ## 5. Provenance and outputs
 `figures/` (reads_region, cooccurrence_adjusted_vs_unadjusted), `tables/` (element_openness,

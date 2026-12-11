@@ -39,7 +39,8 @@ Broad histone marks (H3K27me3, H3K36me3, H3K9me3) go to `range-histone`, ATAC / 
 - Profile around TSSs: `getTagMatrix(list_of_peaks, upstream = 3000, downstream = 3000,
   type = "start_site", by = "gene", TxDb =)`, then `plotPeakProf()`.
 - Overlap with reference sets: `enrichPeakOverlap(query, targets, TxDb =, method = "fisher",
-  background = <universe>)`.
+  background = <universe>)` (accepts a single `GRanges` or a named `list`/`GRangesList` of
+  queries for one-call multi-query / all-vs-all 50-stratum CMH matrices with global BH adjustment).
   - **The background is required.** Use open chromatin (DNase/ATAC) of the same cell type, or the
     union of a large reference collection (dozens of sets). Without one, peaks are shuffled over
     whole chromosomes and nearly everything is "significant" (false-positive rate 0.996 in the
@@ -64,11 +65,12 @@ Broad histone marks (H3K27me3, H3K36me3, H3K9me3) go to `range-histone`, ATAC / 
 - `annoSource(anno)`: genome, TxDb source and date, annoDb version: copy it into the report.
 - Every warning raised by an epiSeeker call is a finding. The script records each as a WARN row.
 
-## 4. interpret() last
+## 4. interpret() & seq_evidence_status() last
 `clusterProfiler::interpret(anno, context =, assay = "TF", question =, overlap = <the
 enrichPeakOverlap result>, model =)`. It builds a digest without a model (top regions, promoter
 genes, overlap ranked by effect size, distribution, distances, widths, and the annoChecks), makes
-one structured call and records it in `clusterProfiler::provenance(res)`.
+one structured call and records it in `clusterProfiler::provenance(res)`. Audit gene grounding and
+check contradictions offline with `seq_evidence_status(res)`.
 - When the question is the identity of the factor, do not put the answer in `context`.
 - A call counts only when `clusterProfiler::provenance(res)$ok` is TRUE; otherwise the fields are NA.
 - Pass no model and the script skips this step and says so. Never call a model the user did not

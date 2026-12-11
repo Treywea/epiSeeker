@@ -805,6 +805,33 @@ cmh_mat <- enrichPeakOverlap(
 )
 ```
 
+## Auditable AI interpretation and `clusterProfiler` linkage (`interpret()`, `seq_evidence_status()`)
+
+`epiSeeker` implements `clusterProfiler::interpret()` for `csAnno`, `csAnnoList`, `bmData`, and
+`loopAnno`, issuing one structured API call per S4 digest and recording SHA-256 hashes, token usage,
+and call status via `clusterProfiler::provenance()`. Every returned record can be audited offline
+without an API key via `seq_evidence_status()`, which checks entity grounding and flags causal
+overclaims or context-check contradictions (`directly_grounded`, `candidate_link_only`,
+`check_contradicted`, `hypothesis_or_unlinked`).
+
+**Data governance & local endpoints:** `interpret()` transmits only the compact closed-evidence
+digest (never raw BAM/FASTQ reads or patient metadata) and works with locally hosted
+OpenAI-compatible endpoints (e.g., Ollama or vLLM via `OPENAI_BASE_URL`). Re-auditing saved
+records requires no API key; generating new records requires access to a reachable model endpoint
+and the corresponding credentials.
+
+```{r offline-audit-example, eval=FALSE}
+library(epiSeeker)
+library(clusterProfiler)
+
+## Zero-cost offline re-auditing of a real saved loopAnno interpretation record (no API key needed)
+rec <- readRDS(system.file("extdata", "cached_interpret_record.rds", package = "epiSeeker"))
+provenance(rec)$ok
+aud <- seq_evidence_status(rec)
+attr(aud, "summary")
+attr(aud, "statement_audit")[, c("field", "audit_class", "overclaim_warning")]
+```
+
 # Need helps?
 
 

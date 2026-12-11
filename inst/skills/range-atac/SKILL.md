@@ -33,7 +33,7 @@ shares with `range-tf` and `range-histone` are in `../shared/range-steps.R`.
   with `getTagMatrix(insertions, upstream = 2000, downstream = 2000, ...)`. TSS enrichment = mean
   insertions per bp within +/-50 bp of the TSS over the outer 100 bp at each end. FRiP = share of
   fragments overlapping a peak. Fragment length median and share < 147 bp (nucleosome-free).
-- Overlap with reference sets (e.g. TF ChIP peaks): as in `range-tf`, background required.
+- Overlap with reference sets (e.g. TF ChIP peaks): as in `range-tf`, background required (`enrichPeakOverlap()` also accepts a named list/GRangesList for multi-query CMH matrices).
 
 ## 3. Correctness checks
 - `annoChecks()` of every set: build suspect -> **stop**; dropped peaks -> report.
@@ -42,8 +42,9 @@ shares with `range-tf` and `range-histone` are in `../shared/range-steps.R`.
   ENCODE's, so they are references, not thresholds.
 - Every warning of an epiSeeker call as a WARN row.
 
-## 4. interpret() last
-`clusterProfiler::interpret(anno, context =, assay = "ATAC", question =, overlap =, model =)`;
+## 4. interpret() & seq_evidence_status() last
+`clusterProfiler::interpret(anno, context =, assay = "ATAC", question =, overlap =, model =)`
+audited offline via `seq_evidence_status(res)` and `clusterProfiler::provenance(res)`;
 skipped without a model. A call counts only when `clusterProfiler::provenance(res)$ok` is TRUE.
 
 ## 5. Provenance and outputs

@@ -1,9 +1,22 @@
 #' Interpret annotated regions with a language model
 #'
-#' Methods of [clusterProfiler::interpret()] for epiSeeker objects. Each builds an evidence
-#' digest without calling a model, then makes one structured call. The digest is what the
-#' model sees: every section says how many items it sends and how many there are, and is
-#' hashed into the execution record, which [clusterProfiler::provenance()] returns.
+#' Methods of [clusterProfiler::interpret()] for epiSeeker objects. Each builds a deterministic
+#' closed-evidence digest without calling a model, then issues **one structured API call per
+#' S4 object** ("one R call" = one API request for `csAnno`, `csAnnoList`, `bmData`, or
+#' `loopAnno`). Every digest section states how many items it sends and how many exist in the
+#' object, and is SHA-256 hashed into the execution record returned by
+#' [clusterProfiler::provenance()]. Every returned `seq_interpretation` can be audited offline
+#' with zero API calls via [seq_evidence_status()].
+#'
+#' @section Data Governance and Offline Re-Auditing:
+#' `interpret()` sends only the compact evidence digest (region summaries, gene symbols,
+#' overlap statistics, and optional user `context`), never raw BAM/FASTQ files or patient
+#' metadata. Any OpenAI-compatible local endpoint (e.g., Ollama or vLLM via `OPENAI_BASE_URL`)
+#' can be used to avoid external API transmission. Re-auditing saved records with
+#' [seq_evidence_status()] and [clusterProfiler::provenance()] requires **no API key**;
+#' generating new records requires access to a reachable model endpoint and credentials.
+#' A bundled cached record is shipped at
+#' `system.file("extdata", "cached_interpret_record.rds", package = "epiSeeker")`.
 #'
 #' * `csAnno` (from [annotateSeq()]): what this set of regions looks like, whether it fits
 #'   the declared assay, which genes and programs it points to, and, when `question` is given,
