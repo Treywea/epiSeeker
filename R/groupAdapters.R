@@ -249,8 +249,20 @@ annotateGroups <- function(x, ..., resolution = c("single-cell", "spatial", "bul
         x <- x[!empty]
     }
     if (!length(x)) stop("no group has regions")
+    warn_env <- new.env(parent = emptyenv())
+    warn_keys <- character(0)
     res <- lapply(names(x), function(g) {
-        a <- annotateSeq(x[[g]], ..., verbose = FALSE)
+        a <- withCallingHandlers(
+            annotateSeq(x[[g]], ..., verbose = FALSE),
+            warning = function(w) {
+                msg <- conditionMessage(w)
+                if (!exists(msg, envir = warn_env, inherits = FALSE)) {
+                    assign("keys", c(get0("keys", envir = warn_env, inherits = FALSE, ifnotfound = character(0)), msg), envir = warn_env)
+                }
+                assign(msg, unique(c(get0(msg, envir = warn_env, inherits = FALSE, ifnotfound = character(0)), g)), envir = warn_env)
+                invokeRestart("muffleWarning")
+            }
+        )
         S4Vectors::metadata(a@anno)$group <- list(
             name = g, resolution = resolution,
             n_members = if (!is.null(members) && g %in% names(members)) unname(members[[g]]) else NA_real_,
@@ -258,6 +270,22 @@ annotateGroups <- function(x, ..., resolution = c("single-cell", "spatial", "bul
         )
         a
     })
+    warn_keys <- get0("keys", envir = warn_env, inherits = FALSE, ifnotfound = character(0))
+    if (length(warn_keys)) {
+        for (msg in warn_keys) {
+            grps <- get(msg, envir = warn_env, inherits = FALSE)
+            if (length(grps) == 1L) {
+                warning(sprintf("[%s] %s", grps, msg), call. = FALSE)
+            } else {
+                shown <- if (length(grps) <= 5L) {
+                    paste(grps, collapse = ", ")
+                } else {
+                    sprintf("%s, ... (+%d more)", paste(grps[1:5], collapse = ", "), length(grps) - 5L)
+                }
+                warning(sprintf("Across %d/%d groups (%s): %s", length(grps), length(x), shown, msg), call. = FALSE)
+            }
+        }
+    }
     csAnnoList(stats::setNames(res, names(x)))
 }
 

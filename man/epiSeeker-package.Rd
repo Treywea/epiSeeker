@@ -4,9 +4,9 @@
 \name{epiSeeker-package}
 \alias{epiSeeker}
 \alias{epiSeeker-package}
-\title{epiSeeker: epiSeeker: an R package for Annotation, Comparison and Visualization of multi-omics epigenetic data}
+\title{epiSeeker: Multi-Scale Epigenomic Annotation, Context Verification, and Visualization}
 \description{
-This package implements functions to analyze multi-omics epigenetic data. Data of fragment type and base type are supported by epiSeeker. It provides functions to retrieve the nearest genes around the peak, annotate genomic region of the peak, statistical methods to estimate the significance of overlap among peak data sets, and motif analysis. It incorporates the GEO database for users to compare their own dataset with those deposited in the database. The comparison can be used to infer cooperative regulation and thus can be used to generate hypotheses. Several visualization functions are implemented to summarize the coverage of the peak experiment, average profile and heatmap of peaks binding to TSS regions, genomic annotation, distance to TSS, overlap of peaks or genes, and the single-base resolution epigenetic data by considering the strand, motif, and additional information.
+Implements a unified three-coordinate framework (intervals, single bases, and 3D chromatin loops) across bulk, single-cell, spatial, and single-molecule epigenomic assays. Provides genomic annotation, run-length encoded signal profiling, differentially methylated region and long-read modification adapters, distance-matched single-molecule co-occurrence and loop-rewiring controls, width-stratified overlap enrichment testing, GEO metadata mining, built-in context and genome-build checks, multi-track visualization, and traceable offline-auditable interpretation methods integrated with 'clusterProfiler'.
 }
 \seealso{
 Useful links:

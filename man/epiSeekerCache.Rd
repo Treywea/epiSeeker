@@ -9,6 +9,9 @@ character vector
 \usage{
 epiSeekerCache
 }
+\value{
+A length-1 character string naming the internal cache environment.
+}
 \description{
 Name of the epiSeeker cache environment (internal static variable)
 }

@@ -17,6 +17,7 @@
 #'   order (column `region_id`); anchors that `annotateSeq()` dropped are missing from it.
 #' @slot tssRegion the TSS region used to call an anchor a promoter anchor
 #' @slot loopStat number and percentage of loops per class
+#' @return An S4 object of class \code{loopAnno}.
 #' @name loopAnno-class
 #' @docType class
 #' @exportClass loopAnno

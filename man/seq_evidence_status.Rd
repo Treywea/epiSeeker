@@ -2,35 +2,50 @@
 % Please edit documentation in R/interpret-evidence-status.R
 \name{seq_evidence_status}
 \alias{seq_evidence_status}
-\title{Deterministic evidence and guardrail audit for \code{interpret()} results}
+\title{Deterministic evidence and guardrail audit for `interpret()` results}
 \usage{
 seq_evidence_status(res, x = NULL, OrgDb = NULL, symbols = NULL)
 }
 \arguments{
-\item{res}{A \code{seq_interpretation} object returned by \code{\link{interpret}}, or loaded
-from disk via \code{\link[base]{readRDS}}.}
+\item{res}{A `seq_interpretation` object returned by [interpret()], or loaded
+from disk via [readRDS()].}
 
-\item{x}{Optional source object (\code{csAnno}, \code{csAnnoList}, \code{bmData}, or
-\code{loopAnno}) used to augment the digest gene pool when needed.}
+\item{x}{Optional source object (`csAnno`, `csAnnoList`, `bmData`, or
+`loopAnno`) used to augment the digest gene pool when needed.}
 
-\item{OrgDb}{Optional \code{OrgDb} annotation package (or package name string)
+\item{OrgDb}{Optional `OrgDb` annotation package (or package name string)
 supplying a valid gene-symbol vocabulary for detecting out-of-evidence
 gene mentions.}
 
 \item{symbols}{Optional character vector of valid gene symbols (alternative
-to \code{OrgDb}).}
+to `OrgDb`).}
 }
 \value{
-A \code{data.frame} with columns \code{cluster}, \code{field}, \code{gene},
-\code{entity_type}, \code{evidence_tier}, and \code{status}, with deterministic
-\code{statement_audit} and \code{summary} attributes attached.
+A `data.frame` with columns `cluster`, `field`, `gene`,
+  `entity_type` (`"gene"`, `"region"`, or `"reference_track"`),
+  `evidence_tier` (`"direct_or_promoter"`, `"candidate_distal_or_loop"`,
+  `"reference_track"`, or `"out_of_evidence"`), and `status` (`"observed"`
+  or `"out_of_evidence"`). Two deterministic audit attributes are attached:
+  * `attr(out, "statement_audit")`: sentence-level `data.frame` classifying
+    each statement as `"directly_grounded"`, `"candidate_link_only"`,
+    `"check_contradicted"`, or `"hypothesis_or_unlinked"`, plus
+    `overclaim_warning` (e.g. causal claims on 3D loop partners or
+    uncalibrated co-opening).
+  * `attr(out, "summary")`: list with gene-level and statement-level
+    grounding rates and check-contradiction counts.
 }
 \description{
 Checks every gene symbol, genomic coordinate, and statement produced by
-\code{\link{interpret}} against the closed-evidence digest stored in
-\code{attr(res, "evidence")} without calling any language model. Designed as
-the \pkg{epiSeeker} counterpart to \code{clusterProfiler::evidence_status()}.
-Re-auditing saved records requires no API key and no network access.
+[interpret()] (`csAnno`, `csAnnoList`, `bmData`, or `loopAnno`) against the
+closed-evidence digest stored in `attr(res, "evidence")` without calling any
+language model. Designed as the `epiSeeker` counterpart to
+`clusterProfiler::evidence_status()` so end-to-end regulomic-to-pathway
+workflows share one deterministic auditing contract.
+}
+\details{
+Re-auditing saved `interpret()` records requires **no API key** and no
+network access; generating new records via [interpret()] requires a reachable
+model endpoint and credentials.
 }
 \examples{
 f <- system.file("extdata", "cached_interpret_record.rds", package = "epiSeeker")
@@ -40,4 +55,7 @@ if (nzchar(f) && file.exists(f)) {
     attr(aud, "summary")
     head(attr(aud, "statement_audit"))
 }
+}
+\seealso{
+[interpret-epiSeeker], [interpret-base-pair], `clusterProfiler::provenance()`
 }

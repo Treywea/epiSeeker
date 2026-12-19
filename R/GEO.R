@@ -183,8 +183,19 @@ prepareGSMInfo <- function() {
 
     ## save the processedGSM vector that contain all the GSM that have been processed.
     ## next time when preparing GSMInfo, filter those have been processed before.
-    load(system.file("extdata/processedGSM.rda", package = "epiSeeker"))
-    processedGSM <- get("processedGSM")
+    processed_path <- if (file.exists("data-raw/processedGSM.rda")) {
+        "data-raw/processedGSM.rda"
+    } else if (file.exists("../data-raw/processedGSM.rda")) {
+        "../data-raw/processedGSM.rda"
+    } else {
+        system.file("extdata/processedGSM.rda", package = "epiSeeker")
+    }
+    if (nzchar(processed_path) && file.exists(processed_path)) {
+        load(processed_path)
+        processedGSM <- get("processedGSM")
+    } else {
+        processedGSM <- character(0)
+    }
     newGSM <- c()
 
     gpldir <- "GPL"
@@ -212,7 +223,7 @@ prepareGSMInfo <- function() {
 
     processedGSM <- c(processedGSM, newGSM)
     processedGSM <- unique(processedGSM)
-    save(processedGSM, file = "../processedGSM.rda", compress = "xz")
+    save(processedGSM, file = "../data-raw/processedGSM.rda", compress = "xz", compression_level = -9)
 
 
     sfiles <- list.files(pattern = "_sf.rda")
@@ -268,15 +279,18 @@ prepareGSMInfo <- function() {
     for (i in seq_len(ncol(gsminfo))) {
         gsminfo[, i] <- iconv(gsminfo[, i], "latin1", "ASCII", sub = "")
     }
-    gsminfo2 <- gsminfo
+    ## omit bulky wet-lab/pipeline prose columns after genomeVersion inference
+    keep_cols <- setdiff(colnames(gsminfo), c("extract_protocol", "data_processing"))
+    gsminfo2 <- gsminfo[, keep_cols, drop = FALSE]
     rm(gsminfo)
 
     utils::data("gsminfo", package = "epiSeeker")
     gsminfo <- get("gsminfo")
+    gsminfo2 <- gsminfo2[, colnames(gsminfo), drop = FALSE]
     gsminfo <- rbind(gsminfo, gsminfo2)
     gsminfo <- unique(gsminfo)
 
-    save(gsminfo, file = "../gsminfo.rda", compress = "xz")
+    save(gsminfo, file = "../data/gsminfo.rda", compress = "xz", compression_level = -9)
 }
 
 

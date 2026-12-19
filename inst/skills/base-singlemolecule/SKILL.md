@@ -49,7 +49,7 @@ MSP fraction, and 23% of distance-matched non-FIRE control pairs were "co-open" 
 - `annoChecks()` of the elements (fewer than 200: build check unreliable); every warning of an
   epiSeeker call as a WARN row.
 
-## 4. interpret() & seq_evidence_status() last
+## 4. interpret() last (and seq_evidence_status())
 `clusterProfiler::interpret(bm, assay =, context =, question =, TxDb =, annoDb =, model =)` on the
 summarised levels, audited deterministically via `seq_evidence_status(res)` and
 `clusterProfiler::provenance(res)` (zero model calls); skipped without a model.

@@ -42,7 +42,7 @@ shares with `range-tf` and `range-histone` are in `../shared/range-steps.R`.
   ENCODE's, so they are references, not thresholds.
 - Every warning of an epiSeeker call as a WARN row.
 
-## 4. interpret() & seq_evidence_status() last
+## 4. interpret() last (and seq_evidence_status())
 `clusterProfiler::interpret(anno, context =, assay = "ATAC", question =, overlap =, model =)`
 audited offline via `seq_evidence_status(res)` and `clusterProfiler::provenance(res)`;
 skipped without a model. A call counts only when `clusterProfiler::provenance(res)$ok` is TRUE.

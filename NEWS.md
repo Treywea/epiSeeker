@@ -1,5 +1,62 @@
 # epiSeeker 1.1.4
 
++ Package size, documentation, and group-warning refinements (2026-12-19):
+  - `gsminfo` omits the two verbose free-text prose columns (`extract_protocol` and
+    `data_processing`, which are still queried during `prepareGSMInfo()` assembly inference)
+    and keeps all 103,398 GSM records across 12 metadata columns (`2.48 MB` `xz`), while
+    maintainer-only `processedGSM.rda` moves from `inst/extdata/` to `data-raw/`. Together
+    with the earlier vignette font optimization, this brings both the largest single file
+    and the source tarball under Bioconductor's 5 MB target without requiring network access.
+  - `upsetplot,csAnno-method` usage documentation now matches the `enrichplot::upsetplot(x, ...)`
+    S4 generic signature cleanly with zero `R CMD check` `codoc` warnings.
+  - `annotateGroups()` consolidates identical per-group `annotateSeq()` warnings (such as
+    dropped contig peaks across multi-cluster scATAC or spatial sets) into a single summary
+    warning naming the affected groups while preserving per-group `annoChecks()` records.
+
++ `seq_evidence_status(x, OrgDb = NULL)` performs deterministic, zero-API offline evidence
+  auditing on any `seq_interpretation` returned by `interpret()` across `csAnno`, `csAnnoList`,
+  `bmData`, and `loopAnno` (2026-12-11):
+  - Returns an entity-level grounding tibble aligned with `clusterProfiler::evidence_status()`
+    (`cluster`, `field`, `gene`, `entity_type`, `evidence_tier`, `status`) that cross-checks
+    cited genes and genomic entities against the upstream S4 digest and optional `OrgDb`.
+  - Attaches `attr(, "statement_audit")` classifying narrative claims into four tiers --
+    `directly_grounded`, `candidate_link_only` (separating physical 3D loop proximity from
+    verified regulatory targets), `check_contradicted` (catching claims that contradict
+    `annoChecks()` or `seqAssayQC()` warnings), and `hypothesis_or_unlinked` -- together with
+    explicit `overclaim_warning` flags.
+  - Ships a sanitized real `loopAnno` interpretation record in
+    `inst/extdata/cached_interpret_record.rds` (`18 KB`) enabling 9-line offline audit
+    reproduction of `clusterProfiler::provenance()` and `seq_evidence_status()` with
+    `OPENAI_API_KEY = ""`.
+  - Documents S4-digest data governance (one structured API call per S4 digest; raw
+    BED/BAM/CRAM files never leave local memory) and `OPENAI_BASE_URL` local endpoint usage
+    in `interpret()` and the package vignette, and upgrades `inst/skills/base-singlemolecule`
+    and `inst/skills/interaction-loops` to invoke `modControlPairs()` and `rewireLoops()` as
+    deterministic hard verifiers.
+
++ Multi-scale visualization and context-control upgrades across single-molecule, spatial,
+  3D loop, and multi-query overlap workflows (2026-12-08):
+  - `plotLoopRegion()` draws parabolic chromatin loop arcs over a genomic locus for any
+    `loopAnno` or `GInteractions` (ChIA-PET, Hi-C, HiChIP, Micro-C) with optional inverted
+    `compare_loops`, `highlight` target arcs, `peaks` interval tracks, `features` effect-size
+    bubble tracks (e.g. CRISPRi), and aligned exon-intron gene models via `aplot`.
+  - `rewireLoops()` generates chromosome-, anchor-degree-, and logarithmic-span-bin-matched
+    (`span_bins = 50`) active-anchor rewiring null draws (`n_draws`, RNG-preserving `seed`) as
+    the 3D pair counterpart to `modControlPairs()`.
+  - `linkPeaksToGenes()` gains `count_bystanders = FALSE`; when `TRUE`, reports
+    `min_skipped_genes` counting distinct gene TSSs skipped between each distal peak midpoint
+    and its loop-linked target TSSs.
+  - `plotModReads()` gains `order_region`, `highlight`, `show_aggregate`, `motifs`, `txdb`,
+    and `OrgDb` to compose aggregated openness/modification profiles, motif ticks, sorted
+    single-molecule fibers, and exon-intron gene tracks via `aplot::plot_list()`.
+  - `plotGeneTrack()` gains `style = c("arrow", "exon")` for native exon-intron gene models
+    from `GenomicFeatures::exonsBy()` without requiring `gggenes`.
+  - `plotSpatialGroups()` accepts a named list of barcode vectors in `value` (e.g.
+    `list(RNA = ..., ATAC = ...)`) to render multi-modal spatial maps side by side.
+  - `enrichPeakOverlap()` accepts a named `list` or `GRangesList` as `queryPeak` for one-call
+    multi-query or all-vs-all width-stratified CMH co-binding matrices with global BH
+    adjustment.
+
 + `modControlPairs(region1, region2, window, exclude, n = 5, width = NULL, gap = 1000, seed = NULL)`
   draws distance-matched control pairs for pairs of regions: same centre distance (to 0.5 bp)
   and orientation, inside a window, at least `gap` bp from every range of `exclude` (e.g. all

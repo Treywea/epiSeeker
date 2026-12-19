@@ -75,11 +75,12 @@ test_that("gsminfo", {
 
     expect_true(is.data.frame(gsminfo))
     expect_true(nrow(gsminfo) > 0)
+    expect_equal(ncol(gsminfo), 12L)
 
     required_cols <- c(
         "series_id", "gsm", "gpl", "organism", "title",
-        "characteristics", "source_name", "extract_protocol",
-        "description", "data_processing", "submission_date",
+        "characteristics", "source_name",
+        "description", "submission_date",
         "supplementary_file", "genomeVersion", "pubmed_id"
     )
     expect_true(all(required_cols %in% colnames(gsminfo)))

@@ -32,19 +32,21 @@
 #' `gse` table in GEOmetadb. All GSM-level metadata were merged, cleaned,
 #' and converted to ASCII using `iconv()` to remove non-ASCII characters.
 #'
-#' Finally, newly processed GSM entries were appended to any preexisting
-#' `gsminfo` object stored in the package, deduplicated, and saved as
+#' Finally, verbose free-text protocol/pipeline fields (`extract_protocol` and
+#' `data_processing`) are omitted after assembly inference to keep the shipped
+#' package index compact (< 2.5 MB), and newly processed GSM entries are
+#' appended to any preexisting `gsminfo` object, deduplicated, and saved as
 #' `gsminfo.rda` with `compress="xz"`.
 #'
 #' Thus, `gsminfo` represents a curated, reproducibly constructed metadata
 #' table summarizing GEO high-throughput sequencing samples, including organism,
-#' platform, experimental descriptions, processing information, genome versions,
+#' platform, experimental descriptions, inferred genome versions,
 #' supplementary BED file locations, and associated PubMed IDs.
 #'
 #' @name gsminfo
 #' @aliases ucsc_release
 #' @section Data structure:
-#' A data frame with one row per GSM sample and the following columns:
+#' A data frame with one row per GSM sample and the following 12 columns:
 #' \describe{
 #'   \item{`series_id`}{GEO series accession (GSE).}
 #'   \item{`gsm`}{GEO sample accession (GSM).}
@@ -53,16 +55,14 @@
 #'   \item{`title`}{Sample title as provided in GEO.}
 #'   \item{`characteristics`}{Experiment-specific metadata such as cell type, treatment, or antibody.}
 #'   \item{`source_name`}{Source material for sequencing, typically cell or tissue type.}
-#'   \item{`extract_protocol`}{Detailed wet-lab protocol for chromatin extraction, immunoprecipitation, and library preparation as reported in GEO.}
 #'   \item{`description`}{Antibody information or additional sample description.}
-#'   \item{`data_processing`}{Bioinformatics processing description including aligner, genome build, peak calling method, and filtering steps.}
 #'   \item{`submission_date`}{Date when the sample was submitted to GEO.}
 #'   \item{`supplementary_file`}{URL to supplementary processed files (e.g., BED).}
 #'   \item{`genomeVersion`}{Genome assembly used in the processed data (e.g., mm8, hg19).}
 #'   \item{`pubmed_id`}{PMID of the reference publication associated with the dataset.}
 #' }
 #'
-#' @format A data frame with `n` rows (GSM samples) and 14 columns.
+#' @format A data frame with 103,398 rows (GSM samples) and 12 columns.
 #' @docType data
 #' @keywords datasets
 #' @return data frame
@@ -282,4 +282,5 @@ NULL
 
 #' Name of the epiSeeker cache environment (internal static variable)
 #' @format character vector
+#' @return A length-1 character string naming the internal cache environment.
 epiSeekerCache <- "epiSeekerEnv"

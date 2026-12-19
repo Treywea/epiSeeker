@@ -65,7 +65,7 @@ Broad histone marks (H3K27me3, H3K36me3, H3K9me3) go to `range-histone`, ATAC / 
 - `annoSource(anno)`: genome, TxDb source and date, annoDb version: copy it into the report.
 - Every warning raised by an epiSeeker call is a finding. The script records each as a WARN row.
 
-## 4. interpret() & seq_evidence_status() last
+## 4. interpret() last (and seq_evidence_status())
 `clusterProfiler::interpret(anno, context =, assay = "TF", question =, overlap = <the
 enrichPeakOverlap result>, model =)`. It builds a digest without a model (top regions, promoter
 genes, overlap ranked by effect size, distribution, distances, widths, and the annoChecks), makes

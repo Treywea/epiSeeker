@@ -1,58 +1,53 @@
-# epiSeeker: an R package for Annotation, Comparison and Visualization of multi-omics epigenetic data
+# epiSeeker: Multi-Scale Epigenomic Annotation, Context Verification, and Visualization
 
-<!-- r badge_bioc_release("epiSeeker", "green")` 
-r badge_devel("YuLab-SMU/epiSeeker", "green")`
-[![Bioc](http://www.bioconductor.org/shields/years-in-bioc/epiSeeker.svg)](https://www.bioconductor.org/packages/devel/bioc/html/epiSeeker.html#since)
-[![Project Status: Active - The project has reached a stable, usable state and is being actively developed.](http://www.repostatus.org/badges/latest/active.svg)](http://www.repostatus.org/#active)
-&#10;
-[![platform](http://www.bioconductor.org/shields/availability/devel/epiSeeker.svg)](https://www.bioconductor.org/packages/devel/bioc/html/epiSeeker.html#archives)
-[![Build Status](http://www.bioconductor.org/shields/build/devel/bioc/epiSeeker.svg)](https://bioconductor.org/checkResults/devel/bioc-LATEST/epiSeeker/)
-[![Last-changedate](https://img.shields.io/badge/last%20change-2025--09--19-green.svg)](https://github.com/YuLab-SMU/epiSeeker/commits/master)
--->
+`epiSeeker` provides a unified **three-coordinate × four-resolution** framework in R/Bioconductor for annotating, calibrating, comparing, visualizing, and auditably interpreting multi-omics epigenomic datasets while intercepting silent analytical errors.
 
-This package implements functions to analyzing multi-omics epigenetic
-data. Data of fragment type and base type are supported by epiSeeker. It
-provide function to retrieve the nearest genes around the peak, annotate
-genomic region of the peak, statstical methods for estimate the
-significance of overlap among peak data sets, and motif analysis. It
-incorporate GEO database for user to compare the own dataset with those
-deposited in database. The comparison can be used to infer cooperative
-regulation and thus can be used to generate hypotheses. Several
-visualization functions are implemented to summarize the coverage of the
-peak experiment, average profile and heatmap of peaks binding to TSS
-regions, genomic annotation, distance to TSS, overlap of peaks or genes,
-and the single-base resolution epigenetic data by considering the
-strand, motif, and additional information.
+## Unified Coordinate & Resolution Architecture
 
-## :writing_hand: Authors
+| Coordinate Group | Core S4 / Result Classes | Supported Resolutions & Upstream Inputs | Built-in Context Verifiers & Statistical Controls |
+| :--- | :--- | :--- | :--- |
+| **Intervals** (`range`) | `csAnno`, `csAnnoList`, `peakOverlapResult` | Bulk ChIP/ATAC/CUT&Tag, DMRs (`readDMR`: DSS, methylKit, dmrseq), scATAC (`readFragments`, `fragmentsToGroups`, `peaksToGroups`), Spatial chromatin/multi-omics (`readSpotPositions`, `annotateGroups`) | `annoSource()`, `annoChecks()` (genome-build out-of-bounds & dropped-contig checks), `seqAssayQC()`, 50-stratum width-stratified CMH `enrichPeakOverlap(method = "fisher")` |
+| **Single Bases** (`point`) | `bmData` | Bulk WGBS/oxBS (`makeBmDataFromData`), PacBio Fiber-seq (`ft extract`) & ONT/PacBio `modkit` (`readModCalls`, `readBedMethyl`, `summarizeModCalls`) | `modCooccurrence(adjust = "read")`, distance- & exclusion-matched empirical null `modControlPairs()` + `modCooccurrenceTable()` |
+| **3D Chromatin Pairs** (`pair`) | `loopAnno` (`GInteractions`) | Hi-C, ChIA-PET, HiChIP, Micro-C (`readLoops`, `annotateLoops`, `linkPeaksToGenes(count_bystanders = TRUE)`) | Chromosome-, degree-, and span-matched active-anchor rewiring control `rewireLoops()` + `plotLoopRegion()` locus browser |
 
-Guangchuang YU
+## Traceable & Offline-Auditable AI Interpretation (`clusterProfiler` Ecosystem)
 
-School of Basic Medical Sciences, Southern Medical University
+`epiSeeker` implements S4 methods on the shared `clusterProfiler::interpret()` generic across `csAnno`, `GRanges`, `csAnnoList`, `bmData`, and `loopAnno`:
 
+- **Data Governance by Design**: Only compact S4 statistical digests (`1 R call = 1 structured API request per S4 digest`) are serialized; raw `BED`/`BAM`/`CRAM` coordinates never leave local R memory, and local OpenAI-compatible endpoints are supported via `OPENAI_BASE_URL`.
+- **Zero-API Offline Deterministic Audit (`seq_evidence_status()`)**: Every cited gene/entity and narrative statement can be audited offline (`OPENAI_API_KEY = ""`) into `directly_grounded`, `candidate_link_only` (guarding against causal over-interpretation of 3D loop partners), `check_contradicted`, or `hypothesis_or_unlinked`:
+
+```r
+library(epiSeeker)
+rec <- readRDS(system.file("extdata", "cached_interpret_record.rds", package = "epiSeeker"))
+prov <- clusterProfiler::provenance(rec)
+audit <- seq_evidence_status(rec)
+head(audit)
+attr(audit, "statement_audit")[, c("tier", "overclaim_warning", "statement")]
+```
+
+## Authors
+
+Guangchuang Yu and contributors  
+School of Basic Medical Sciences, Southern Medical University  
 <https://yulab-smu.top>
 
-## :arrow_double_down: Installation
+## Installation
 
-Get the released version from Bioconductor:
+Install the released version from Bioconductor:
 
-``` r
-## try http:// if https:// URLs are not supported
-if (!requireNamespace("BiocManager", quietly=TRUE))
+```r
+if (!requireNamespace("BiocManager", quietly = TRUE))
     install.packages("BiocManager")
-## BiocManager::install("BiocUpgrade") ## you may need this
 BiocManager::install("epiSeeker")
 ```
 
-Or the development version from github:
+Or install the development version from GitHub:
 
-``` r
-## install.packages("devtools")
-devtools::install_github("YuLab-SMU/epiSeeker")
+```r
+remotes::install_github("YuLab-SMU/epiSeeker")
 ```
 
 ## Contributing
 
-We welcome any contributions! By participating in this project you agree
-to abide by the terms outlined in the [Contributor Code of
-Conduct](CONDUCT.md).
+We welcome contributions! By participating in this project you agree to abide by the terms outlined in the [Contributor Code of Conduct](CONDUCT.md).

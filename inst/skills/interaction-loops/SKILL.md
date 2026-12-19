@@ -55,7 +55,7 @@ never rank candidates as if a loop made one more likely than another gene at the
   and emits a deterministic `WARN` check row reminding downstream interpreters that loop partners
   are candidate genes (anchor-activity enrichment, not proven partner-specific regulation).
 
-## 4. interpret() & seq_evidence_status() last
+## 4. interpret() last (and seq_evidence_status())
 `clusterProfiler::interpret(loopAnno, context =, question =, links = <linkPeaksToGenes result>,
 model =)` followed by deterministic `seq_evidence_status(res)` and `clusterProfiler::provenance(res)`.
 The digest lists genes at promoter anchors by number of loops, the peak link classes,

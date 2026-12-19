@@ -121,3 +121,25 @@ test_that("spot positions are read and plotted", {
     writeLines(c("barcode,in_tissue,array_row,array_col", "AAAC,1,0,0"), hdr)
     expect_equal(readSpotPositions(hdr)$x, 0)
 })
+
+test_that("annotateGroups consolidates repeated per-group warnings", {
+    skip_if_not_installed("TxDb.Hsapiens.UCSC.hg38.knownGene")
+    txdb <- TxDb.Hsapiens.UCSC.hg38.knownGene::TxDb.Hsapiens.UCSC.hg38.knownGene
+    peak <- readPeakFile(system.file("extdata", "sample_peaks.txt", package = "epiSeeker"))
+    bad <- GenomicRanges::GRanges("chrUn_fake99", IRanges::IRanges(100, 200))
+    g1 <- suppressWarnings(c(peak[1:20], bad))
+    g2 <- suppressWarnings(c(peak[21:40], bad))
+    x <- list(g1 = g1, g2 = g2)
+    warns <- character(0)
+    res <- withCallingHandlers(
+        annotateGroups(x, TxDb = txdb, resolution = "single-cell"),
+        warning = function(w) {
+            warns <<- c(warns, conditionMessage(w))
+            invokeRestart("muffleWarning")
+        }
+    )
+    expect_s4_class(res, "csAnnoList")
+    expect_equal(length(warns), 2L)
+    expect_true(all(startsWith(warns, "Across 2/2 groups (g1, g2):")))
+    expect_true(any(grepl("peaks were dropped", warns, fixed = TRUE)))
+})

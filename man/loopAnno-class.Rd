@@ -11,6 +11,9 @@
 \arguments{
 \item{object}{a `loopAnno` object}
 }
+\value{
+An S4 object of class \code{loopAnno}.
+}
 \description{
 Annotated chromatin loops, made by [annotateLoops()].
 }
