@@ -370,3 +370,10 @@ seq_evidence_status <- function(res, x = NULL, OrgDb = NULL, symbols = NULL) {
     )
     out
 }
+
+#' @rdname seq_evidence_status
+#' @param ... Additional arguments forwarded to [seq_evidence_status()].
+#' @export
+verify_interpretation <- function(x, ...) {
+    seq_evidence_status(x, ...)
+}

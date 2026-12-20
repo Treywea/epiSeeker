@@ -29,22 +29,68 @@ setClass("csAnno",
     )
 )
 
+#' Class "regionAnno"
+#'
+#' Self-explanatory S4 container for 1D genomic interval annotations (ChIP-seq,
+#' ATAC-seq, CUT&Tag, CUT&RUN peaks, and differentially methylated regions)
+#' produced by [annotateSeq()]. Inherits directly from [csAnno-class] with zero
+#' additional slots so all legacy `ChIPseeker` and `csAnno` methods, serialized
+#' `.rds` archives, and `is(x, "csAnno")` checks remain 100% compatible.
+#'
+#' @name regionAnno-class
+#' @aliases regionAnno-class
+#' @docType class
+#' @exportClass regionAnno
+#' @seealso [annotateSeq()], [csAnno-class], [regionAnnoList-class]
+#' @return A `regionAnno` S4 object.
+#' @keywords classes
+setClass("regionAnno", contains = "csAnno")
 
-#' convert csAnno object to GRanges
+
+#' Coerce epiSeeker annotation and base-modification objects to GRanges
+#'
+#' Extracts a [GenomicRanges::GRanges] representation across all four core
+#' `epiSeeker` containers: annotated intervals (`regionAnno` / `csAnno`),
+#' grouped interval collections (`regionAnnoList` / `csAnnoList`, tagged with a
+#' `.id` group column), 3D chromatin loop anchors (`loopAnno`), and base-level
+#' modification matrices (`baseModData` / `bmData`).
 #'
 #' @title as.GRanges
-#' @param x csAnno object
-#' @return GRanges object
+#' @param x A `regionAnno` (`csAnno`), `regionAnnoList` (`csAnnoList`),
+#'   `loopAnno`, `baseModData` (`bmData`), or `GRanges` object.
+#' @return A [GenomicRanges::GRanges] object.
 #' @author Guangchuang Yu <https://guangchuangyu.github.io>
 #' @examples
 #' data(peakAnno)
 #' as.GRanges(peakAnno)
 #' @export
 as.GRanges <- function(x) {
-    if (!is(x, "csAnno")) {
-        stop("not supported...")
+    if (is(x, "GRanges")) {
+        return(x)
     }
-    return(x@anno)
+    if (is(x, "csAnno")) {
+        return(x@anno)
+    }
+    if (is(x, "csAnnoList")) {
+        nms <- names(x)
+        grl <- lapply(seq_along(x), function(i) {
+            g <- x[[i]]@anno
+            if (length(g) > 0L) {
+                S4Vectors::mcols(g)[[".id"]] <- rep(nms[i], length(g))
+            } else {
+                S4Vectors::mcols(g)[[".id"]] <- character(0)
+            }
+            g
+        })
+        return( do.call(c, grl) )
+    }
+    if (is(x, "loopAnno")) {
+        return(x@anchors@anno)
+    }
+    if (is(x, "bmData")) {
+        return(make_reference(x))
+    }
+    stop("not supported...")
 }
 
 #' getting status of annotation
@@ -159,7 +205,7 @@ combine_csAnno <- function(x, ...) {
 
     annoStat_result <- data.frame(Feature = combine_annoStat[, 1], Frequency = combine_annoStat[, ncol(combine_annoStat)])
 
-    res <- new("csAnno",
+    res <- new("regionAnno",
         anno = combine_anno,
         tssRegion = combine_tssRegion,
         level = combine_level,
@@ -539,22 +585,93 @@ setClass("csAnnoList", contains = "namedList", validity = function(object) {
     if (length(msg)) msg else TRUE
 })
 
-#' Make a csAnnoList
+#' Class "regionAnnoList"
 #'
-#' @param ... named `csAnno` objects, or one named list of them (for example the result of
-#'   `lapply(files, annotateSeq, ...)`)
-#' @return a `csAnnoList`
+#' Named collection of `regionAnno` (`csAnno`) objects across bulk cohorts,
+#' single-cell clusters, or spatial domains, produced by [annotateGroups()] or
+#' [regionAnnoList()]. Inherits from [csAnnoList-class] with zero extra slots
+#' for full backward compatibility.
+#'
+#' @name regionAnnoList-class
+#' @aliases regionAnnoList-class [,csAnnoList,ANY,ANY,ANY-method
+#' @docType class
+#' @exportClass regionAnnoList
+#' @seealso [regionAnnoList()], [annotateGroups()], [csAnnoList-class]
+#' @return A `regionAnnoList` S4 object.
+#' @keywords classes
+setClass("regionAnnoList", contains = "csAnnoList")
+
+#' Construct a regionAnnoList
+#'
+#' Builds a validated, named `regionAnnoList` (inheriting `csAnnoList`) from
+#' named `regionAnno` / `csAnno` arguments or a named list of them.
+#'
+#' @name regionAnnoList
+#' @param ... Named `regionAnno` (`csAnno`) objects, or a single named list of them.
+#' @return A `regionAnnoList` object.
 #' @examples
 #' data(peakAnno)
-#' x <- csAnnoList(a = peakAnno, b = peakAnno)
+#' x <- regionAnnoList(control = peakAnno, treated = peakAnno)
 #' plotAnnoBar(x)
 #' @export
-csAnnoList <- function(...) {
+regionAnnoList <- function(...) {
     x <- list(...)
     if (length(x) == 1 && is.list(x[[1]]) && !is(x[[1]], "csAnno")) x <- x[[1]]
-    if (is(x, "csAnnoList")) return(x)
-    if (is.null(names(x)) || any(!nzchar(names(x)))) {
-        stop("every element needs a unique name, e.g. csAnnoList(control = x, treated = y)")
+    if (is(x, "regionAnnoList")) return(x)
+    if (is(x, "csAnnoList")) {
+        return(new("regionAnnoList", .Data = x@.Data, names = names(x)))
     }
-    new("csAnnoList", .Data = unname(x), names = names(x))
+    if (is.null(names(x)) || any(!nzchar(names(x)))) {
+        stop("every element needs a unique name, e.g. regionAnnoList(control = x, treated = y)")
+    }
+    new("regionAnnoList", .Data = unname(x), names = names(x))
+}
+
+#' @rdname regionAnnoList
+#' @export
+csAnnoList <- function(...) {
+    regionAnnoList(...)
+}
+
+#' @rdname regionAnnoList-class
+#' @param x A `regionAnnoList` (`csAnnoList`) object.
+#' @param i Index (integer, logical, or character group names).
+#' @param j Unused.
+#' @param ... Unused.
+#' @param drop Unused; subsetting preserves the `regionAnnoList` container.
+#' @exportMethod "["
+setMethod("[", signature(x = "csAnnoList"), function(x, i, j, ..., drop = TRUE) {
+    lst <- stats::setNames(x@.Data, names(x))[i]
+    if (!length(lst)) {
+        return(lst)
+    }
+    if (any(is.na(names(lst))) || any(!nzchar(names(lst)))) {
+        stop("Subsetting index out of bounds for regionAnnoList.")
+    }
+    cl <- if (is(x, "regionAnnoList")) "regionAnnoList" else "csAnnoList"
+    new(cl, .Data = unname(lst), names = names(lst))
+})
+
+#' Coerce regionAnnoList / csAnnoList to a tidy data.frame
+#'
+#' @param x A `regionAnnoList` (`csAnnoList`) object.
+#' @param row.names Optional row names.
+#' @param optional Logical, passed to `as.data.frame`.
+#' @param ... Additional arguments passed to `as.data.frame`.
+#' @return A `data.frame` combining all groups with a leading `.id` column.
+#' @method as.data.frame csAnnoList
+#' @exportS3Method base::as.data.frame csAnnoList
+as.data.frame.csAnnoList <- function(x, row.names = NULL, optional = FALSE, ...) {
+    nms <- names(x)
+    dfs <- lapply(seq_along(x), function(i) {
+        d <- as.data.frame(x[[i]], ...)
+        if (nrow(d) > 0L) {
+            cbind(.id = rep(nms[i], nrow(d)), d, stringsAsFactors = FALSE)
+        } else {
+            cbind(.id = character(0), d, stringsAsFactors = FALSE)
+        }
+    })
+    out <- do.call(rbind, dfs)
+    rownames(out) <- row.names
+    out
 }

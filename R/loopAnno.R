@@ -153,7 +153,7 @@ readLoops <- function(x) {
 #' }
 #' @importFrom InteractionSet regions anchorIds pairdist
 #' @importFrom IRanges findOverlaps CharacterList
-#' @importFrom S4Vectors queryHits subjectHits splitAsList
+#' @importFrom S4Vectors queryHits subjectHits splitAsList unstrsplit
 #' @importFrom IRanges promoters
 #' @export
 annotateLoops <- function(loops, TxDb = NULL, tssRegion = c(-3000, 3000), level = "transcript",
@@ -193,18 +193,21 @@ annotateLoops <- function(loops, TxDb = NULL, tssRegion = c(-3000, 3000), level 
     mc$anchor1_genes <- genes[i1]
     mc$anchor2_genes <- genes[i2]
     if (!is.null(annoDb)) {
-        sym <- .gene_symbols(unique(unlist(genes)), TxDb, annoDb)
-        to_sym <- function(g) CharacterList(lapply(g, function(z) unique(stats::na.omit(sym[z]))))
-        mc$anchor1_symbols <- to_sym(genes[i1])
-        mc$anchor2_symbols <- to_sym(genes[i2])
+        ug <- unlist(genes, use.names = FALSE)
+        sym <- .gene_symbols(unique(ug), TxDb, annoDb)
+        sm <- unname(sym[ug])
+        keep_s <- !is.na(sm)
+        idx_reg <- rep.int(seq_along(genes), lengths(genes))[keep_s]
+        reg_sym <- unique(splitAsList(sm[keep_s], factor(idx_reg, levels = seq_along(genes))))
+        names(reg_sym) <- NULL
+        mc$anchor1_symbols <- reg_sym[i1]
+        mc$anchor2_symbols <- reg_sym[i2]
     }
     mc$loop_class <- factor(cls, levels = .loop_classes)
     mc$span <- pairdist(gi, type = "mid")
     mcols(gi) <- mc
 
-    tab <- table(mc$loop_class)
-    stat <- data.frame(loop_class = factor(names(tab), levels = .loop_classes),
-                       n = as.integer(tab), Frequency = as.numeric(100 * tab / length(gi)))
+    stat <- .compute_loop_stat(gi)
     new("loopAnno", loops = gi, anchors = anchors, tssRegion = tssRegion, loopStat = stat)
 }
 
@@ -302,10 +305,24 @@ annotateLoops <- function(loops, TxDb = NULL, tssRegion = c(-3000, 3000), level 
 #' pk <- GenomicRanges::GRanges("chr17", IRanges::IRanges(7741000, 7741500))
 #' linkPeaksToGenes(annotateSeq(pk, TxDb = txdb, verbose = FALSE), la)
 #' }
+#' @param count_bystanders logical; count the minimum number of intervening TSSs skipped between
+#'   each distal peak and its loop-linked genes (needs `TxDb`).
+#' @param tier logical; if `TRUE`, return the tidy 3-tier evidence-graded attribution table
+#'   (`Tier1_Promoter`, `Tier2_3DLoop` with `skipped_bystander`, `Tier3_Distal1D`) matching
+#'   `seq2gene(..., loops = loops, tier = TRUE)`. Default `FALSE` preserves legacy output.
 #' @export
 linkPeaksToGenes <- function(peak, loops, TxDb = NULL, gene_ids = NULL, anchor_flank = NULL,
                              distal_distance = NULL, exclude_own_anchor = FALSE, annoDb = NULL,
-                             count_bystanders = FALSE) {
+                             count_bystanders = FALSE, tier = FALSE) {
+    if (isTRUE(tier)) {
+        return(.seq2gene_tiered_single(
+            pa = peak, loops = loops, tssRegion = peak@tssRegion,
+            TxDb = TxDb, annoDb = annoDb,
+            gene_ids = gene_ids, anchor_flank = anchor_flank,
+            distal_distance = distal_distance, exclude_own_anchor = exclude_own_anchor,
+            count_bystanders = count_bystanders
+        ))
+    }
     if (!is(peak, "csAnno")) {
         stop("`peak` must be a csAnno: annotate it with annotateSeq() and the TxDb used for the loops.")
     }
@@ -320,38 +337,72 @@ linkPeaksToGenes <- function(peak, loops, TxDb = NULL, gene_ids = NULL, anchor_f
     if (need_tss && is.null(TxDb)) stop("`anchor_flank`, `distal_distance` and `count_bystanders` need `TxDb`.")
     if (need_tss) tss <- .tss_of(TxDb, gene_ids)
 
-    ## genes of every anchor: stored by annotateLoops(), or from transcript starts
-    anchor_genes <- if (!is.null(anchor_flank)) {
-        .genes_near(reg, tss, anchor_flank)
-    } else {
-        ag <- vector("list", length(reg))
-        ag[i1] <- as.list(mc$anchor1_genes); ag[i2] <- as.list(mc$anchor2_genes)
-        lapply(ag, function(z) unique(as.character(unlist(z))))
-    }
-    if (!is.null(gene_ids)) anchor_genes <- lapply(anchor_genes, intersect, as.character(gene_ids))
-
-    ## for every anchor: the genes at the other end of its loops, and how many loops
+    hits <- suppressWarnings(findOverlaps(pg, reg, ignore.strand = TRUE))
+    qh <- queryHits(hits)
+    sh <- subjectHits(hits)
+    hit_reg <- sort(unique(sh))
     a <- c(i1, i2)
-    other <- c(anchor_genes[i2], anchor_genes[i1])
-    by_anchor <- split(other, factor(a, levels = seq_along(reg)))
-    partner <- lapply(by_anchor, function(z) unique(unlist(z)))
     n_by_anchor <- tabulate(a, nbins = length(reg))
+    per_peak <- split(sh, factor(qh, levels = seq_along(pg)))
+    n_loops <- vapply(per_peak, function(ids) sum(n_by_anchor[ids]), numeric(1))
+
+    ## C-vectorized anchor -> partner_genes -> peak_genes join restricted to hit_reg
+    anchor_cl <- if (!is.null(anchor_flank)) {
+        CharacterList(.genes_near(reg, tss, anchor_flank))
+    } else {
+        ag_u <- c(unlist(mc$anchor1_genes, use.names = FALSE),
+                  unlist(mc$anchor2_genes, use.names = FALSE))
+        ag_idx <- c(rep.int(i1, lengths(mc$anchor1_genes)),
+                    rep.int(i2, lengths(mc$anchor2_genes)))
+        unique(splitAsList(as.character(ag_u), factor(ag_idx, levels = seq_along(reg))))
+    }
+    if (!is.null(gene_ids)) {
+        keep_g <- unique(as.character(gene_ids))
+        ug <- unlist(anchor_cl, use.names = FALSE)
+        anchor_cl <- anchor_cl[IRanges::relist(ug %in% keep_g, anchor_cl)]
+    }
+
+    b <- c(i2, i1)
+    keep_e <- a %in% hit_reg
+    ae <- a[keep_e]; be <- b[keep_e]
+    bg <- anchor_cl[be]
+    partner_hit <- unique(splitAsList(
+        unlist(bg, use.names = FALSE),
+        factor(rep.int(ae, lengths(bg)), levels = hit_reg)
+    ))
+    sh_pos <- match(sh, hit_reg)
+    ph_sh <- partner_hit[sh_pos]
+    lg_cl <- unique(splitAsList(
+        unlist(ph_sh, use.names = FALSE),
+        factor(rep.int(qh, lengths(ph_sh)), levels = seq_along(pg))
+    ))
+    names(lg_cl) <- NULL
+    loop_genes <- as.list(lg_cl)
+    if (exclude_own_anchor) {
+        ok_h <- n_by_anchor[sh] > 0L
+        own_sh <- anchor_cl[sh[ok_h]]
+        own_cl <- unique(splitAsList(
+            unlist(own_sh, use.names = FALSE),
+            factor(rep.int(qh[ok_h], lengths(own_sh)), levels = seq_along(pg))
+        ))
+        loop_genes <- mapply(setdiff, loop_genes, as.list(own_cl), SIMPLIFY = FALSE)
+    }
+
     have_sym <- !is.null(mc$anchor1_symbols) && is.null(anchor_flank) && is.null(gene_ids)
     if (have_sym) {
-        other_sym <- c(as.list(mc$anchor2_symbols), as.list(mc$anchor1_symbols))
-        partner_sym <- lapply(split(other_sym, factor(a, levels = seq_along(reg))),
-                              function(z) unique(unlist(z)))
+        sym_u <- c(unlist(mc$anchor2_symbols, use.names = FALSE),
+                   unlist(mc$anchor1_symbols, use.names = FALSE))
+        sym_a <- c(rep.int(i1, lengths(mc$anchor2_symbols)),
+                   rep.int(i2, lengths(mc$anchor1_symbols)))
+        ke_s <- sym_a %in% hit_reg
+        ps_hit <- unique(splitAsList(as.character(sym_u[ke_s]), factor(sym_a[ke_s], levels = hit_reg)))
+        ps_sh <- ps_hit[sh_pos]
+        ps_cl <- unique(splitAsList(
+            unlist(ps_sh, use.names = FALSE),
+            factor(rep.int(qh, lengths(ps_sh)), levels = seq_along(pg))
+        ))
+        names(ps_cl) <- NULL
     }
-
-    hits <- suppressWarnings(findOverlaps(pg, reg, ignore.strand = TRUE))
-    per_peak <- split(subjectHits(hits), factor(queryHits(hits), levels = seq_along(pg)))
-    loop_genes <- lapply(per_peak, function(ids) unique(unlist(partner[ids])))
-    if (exclude_own_anchor) {
-        ## only anchors that are on a loop: a subset GInteractions keeps unused regions
-        own <- lapply(per_peak, function(ids) unique(unlist(anchor_genes[ids[n_by_anchor[ids] > 0]])))
-        loop_genes <- mapply(setdiff, loop_genes, own, SIMPLIFY = FALSE)
-    }
-    n_loops <- vapply(per_peak, function(ids) sum(n_by_anchor[ids]), numeric(1))
 
     feature <- if (!is.null(pg$annotation)) .loop_feature(pg$annotation) else rep(NA_character_, length(pg))
     in_promoter <- if (!is.null(pg$annotation)) {
@@ -379,10 +430,9 @@ linkPeaksToGenes <- function(peak, loops, TxDb = NULL, gene_ids = NULL, anchor_f
                       feature = feature, nearest_gene = nearest, stringsAsFactors = FALSE)
     if (!is.null(pg$SYMBOL) && is.null(distal_distance)) out$nearest_symbol <- as.character(pg$SYMBOL)
     out$n_loops <- as.integer(n_loops)
-    out$loop_genes <- vapply(loop_genes, paste, character(1), collapse = "/")
+    out$loop_genes <- unstrsplit(CharacterList(loop_genes), sep = "/")
     if (have_sym) {
-        out$loop_symbols <- vapply(per_peak, function(ids) paste(unique(unlist(partner_sym[ids])), collapse = "/"),
-                                   character(1))
+        out$loop_symbols <- unstrsplit(ps_cl, sep = "/")
     }
     if ((!is.null(anchor_flank) || !is.null(gene_ids) || !is.null(distal_distance)) && !is.null(annoDb)) {
         sym <- .gene_symbols(unique(c(unlist(loop_genes), nearest)), TxDb, annoDb)
@@ -512,7 +562,7 @@ as.data.frame.loopAnno <- function(x, row.names = NULL, optional = FALSE, ...) {
     gi <- x@loops
     mc <- mcols(gi)
     for (cn in names(mc)) {
-        if (is(mc[[cn]], "CharacterList")) mc[[cn]] <- vapply(as.list(mc[[cn]]), paste, character(1), collapse = "/")
+        if (is(mc[[cn]], "CharacterList")) mc[[cn]] <- unstrsplit(mc[[cn]], sep = "/")
     }
     a1 <- InteractionSet::anchors(gi, type = "first")
     a2 <- InteractionSet::anchors(gi, type = "second")
@@ -790,3 +840,39 @@ rewireLoops <- function(loops, span_bins = 50L, n_draws = 1L, seed = NULL) {
     if (n_draws == 1L) return(one_draw())
     lapply(seq_len(n_draws), function(k) one_draw())
 }
+
+.compute_loop_stat <- function(gi) {
+    cls <- if ("loop_class" %in% names(S4Vectors::mcols(gi))) {
+        factor(S4Vectors::mcols(gi)$loop_class, levels = .loop_classes)
+    } else {
+        factor(character(0), levels = .loop_classes)
+    }
+    tab <- table(cls)
+    freq <- if (length(gi) == 0L) rep(0, length(tab)) else as.numeric(100 * tab / length(gi))
+    data.frame(
+        loop_class = factor(names(tab), levels = .loop_classes),
+        n = as.integer(tab),
+        Frequency = freq
+    )
+}
+
+#' plotAnnoBar method for `loopAnno` instance
+#'
+#' @rdname plotAnnoBar-methods
+#' @aliases plotAnnoBar,loopAnno-method
+#' @exportMethod plotAnnoBar
+setMethod(
+    "plotAnnoBar", signature(x = "loopAnno"),
+    function(x,
+             xlab = "",
+             ylab = "Percentage(%)",
+             title = "Feature Distribution",
+             ...) {
+        if (missing(title)) title <- "Loop Class Distribution"
+        anno.df <- data.frame(
+            Feature = x@loopStat$loop_class,
+            Frequency = x@loopStat$Frequency
+        )
+        plotAnnoBar.data.frame(anno.df, xlab = xlab, ylab = ylab, title = title, categoryColumn = 1)
+    }
+)

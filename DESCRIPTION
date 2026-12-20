@@ -1,7 +1,7 @@
 Package: epiSeeker
 Type: Package
 Title: Multi-Scale Epigenomic Annotation, Context Verification, and Visualization
-Version: 1.1.4
+Version: 1.1.6
 Authors@R: c(
     person(given = "Guangchuang", family = "Yu",       email = "guangchuangyu@gmail.com",      role = c("aut", "cre", "fnd"), comment = c(ORCID = "0000-0002-6485-8781")),
     person(given = "Ming",        family = "Li",       email = "limiang929@gmail.com",         role = "ctb"),
@@ -15,13 +15,15 @@ Authors@R: c(
     )
 Description: Implements a unified three-coordinate framework (intervals, single
     bases, and 3D chromatin loops) across bulk, single-cell, spatial, and
-    single-molecule epigenomic assays. Provides genomic annotation, run-length
-    encoded signal profiling, differentially methylated region and long-read
-    modification adapters, distance-matched single-molecule co-occurrence and
-    loop-rewiring controls, width-stratified overlap enrichment testing, GEO
-    metadata mining, built-in context and genome-build checks, multi-track
-    visualization, and traceable offline-auditable interpretation methods
-    integrated with 'clusterProfiler'.
+    single-molecule epigenomic assays through four self-explanatory containers
+    ('regionAnno', 'regionAnnoList', 'loopAnno', and 'baseModData') sharing
+    'fortify()', 'dplyr', quality-control, and visualization contracts.
+    Provides genomic annotation, run-length encoded signal profiling,
+    differentially methylated region and long-read modification adapters,
+    distance-matched single-molecule co-occurrence and loop-rewiring controls,
+    width-stratified overlap enrichment testing, GEO metadata mining, built-in
+    context and genome-build checks, multi-track visualization, and traceable
+    offline-auditable interpretation methods integrated with 'clusterProfiler'.
 Depends:
     R (>= 4.6.0)
 Imports:
@@ -78,8 +80,11 @@ Suggests:
     gtools,
     ggupset,
     ggVennDiagram,
+    httr2,
     JASPAR2024,
+    jsonlite,
     knitr,
+    Matrix,
     org.Hs.eg.db,
     prettydoc,
     ReactomePA,

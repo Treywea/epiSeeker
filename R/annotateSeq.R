@@ -89,6 +89,88 @@ annotateSeq <- function(peak,
                         verbose = TRUE,
                         columns = c("ENTREZID", "ENSEMBL", "SYMBOL", "GENENAME"),
                         assay = NULL) {
+    ## Unified multi-geometry dispatch: 2D loops -> loopAnno; single-cell/grouped -> regionAnnoList
+    if (is(peak, "GInteractions") || is(peak, "Pairs")) {
+        return(annotateLoops(
+            loops = peak,
+            TxDb = TxDb,
+            tssRegion = tssRegion,
+            annoDb = annoDb,
+            level = level,
+            verbose = verbose
+        ))
+    }
+    if (is(peak, "Seurat") || inherits(peak, "Seurat") ||
+        is(peak, "ArchRProject") || inherits(peak, "ArchRProject") ||
+        is(peak, "SimpleList") || is.data.frame(peak) || is(peak, "DataFrame")) {
+        return(as.regionAnnoList(
+            peak,
+            tssRegion = tssRegion,
+            TxDb = TxDb,
+            level = level,
+            assignGenomicAnnotation = assignGenomicAnnotation,
+            genomicAnnotationPriority = genomicAnnotationPriority,
+            annoDb = annoDb,
+            addFlankGeneInfo = addFlankGeneInfo,
+            flankDistance = flankDistance,
+            sameStrand = sameStrand,
+            ignoreOverlap = ignoreOverlap,
+            ignoreUpstream = ignoreUpstream,
+            ignoreDownstream = ignoreDownstream,
+            overlap = overlap,
+            columns = columns,
+            assay = assay
+        ))
+    }
+    if (is.list(peak) && !is.data.frame(peak) && length(peak) > 0L &&
+        !all(vapply(peak, is, logical(1), "GRanges"))) {
+        return(as.regionAnnoList(
+            peak,
+            tssRegion = tssRegion,
+            TxDb = TxDb,
+            level = level,
+            assignGenomicAnnotation = assignGenomicAnnotation,
+            genomicAnnotationPriority = genomicAnnotationPriority,
+            annoDb = annoDb,
+            addFlankGeneInfo = addFlankGeneInfo,
+            flankDistance = flankDistance,
+            sameStrand = sameStrand,
+            ignoreOverlap = ignoreOverlap,
+            ignoreUpstream = ignoreUpstream,
+            ignoreDownstream = ignoreDownstream,
+            overlap = overlap,
+            columns = columns,
+            assay = assay
+        ))
+    }
+    if (is(peak, "GRangesList") ||
+        (is.list(peak) && !is.data.frame(peak) && length(peak) > 0L &&
+         all(vapply(peak, is, logical(1), "GRanges")))) {
+        res_mode <- if (!is.null(S4Vectors::metadata(peak)$resolution)) {
+            S4Vectors::metadata(peak)$resolution
+        } else {
+            "bulk"
+        }
+        return(annotateGroups(
+            x = peak,
+            tssRegion = tssRegion,
+            TxDb = TxDb,
+            level = level,
+            assignGenomicAnnotation = assignGenomicAnnotation,
+            genomicAnnotationPriority = genomicAnnotationPriority,
+            annoDb = annoDb,
+            addFlankGeneInfo = addFlankGeneInfo,
+            flankDistance = flankDistance,
+            sameStrand = sameStrand,
+            ignoreOverlap = ignoreOverlap,
+            ignoreUpstream = ignoreUpstream,
+            ignoreDownstream = ignoreDownstream,
+            overlap = overlap,
+            columns = columns,
+            assay = assay,
+            resolution = res_mode
+        ))
+    }
     is_GRanges_of_TxDb <- FALSE
     if (is(TxDb, "GRanges")) {
         is_GRanges_of_TxDb <- TRUE
@@ -164,7 +246,7 @@ annotateSeq <- function(peak,
         )
 
         anno <- .set_anno_source(anno, TxDb, annoDb)
-        return(new("csAnno",
+        return(new("regionAnno",
             anno = anno,
             tssRegion = tssRegion,
             level = level,
@@ -423,7 +505,7 @@ annotateSeq <- function(peak,
     peak.gr <- .set_anno_source(peak.gr, TxDb, annoDb)
     S4Vectors::metadata(peak.gr)$annoChecks <- checks
     if (assignGenomicAnnotation) {
-        res <- new("csAnno",
+        res <- new("regionAnno",
             anno = peak.gr,
             tssRegion = tssRegion,
             level = level,
@@ -433,7 +515,7 @@ annotateSeq <- function(peak,
             peakNum = peakNum
         )
     } else {
-        res <- new("csAnno",
+        res <- new("regionAnno",
             anno = peak.gr,
             tssRegion = tssRegion,
             level = level,
@@ -454,6 +536,10 @@ annotateSeq <- function(peak,
 
     return(res)
 }
+
+#' @rdname annotateSeq
+#' @export
+annotatePeak <- annotateSeq
 
 
 #' dropAnno

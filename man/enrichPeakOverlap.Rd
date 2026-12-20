@@ -16,8 +16,10 @@ enrichPeakOverlap(
   verbose = TRUE,
   symmetric = FALSE,
   background = NULL,
-  method = c("permutation", "fisher"),
-  strata = 50
+  method = c("permutation", "fisher", "cmh"),
+  strata = 50,
+  stratify_by = c("width", "width_gc"),
+  BSgenome = NULL
 )
 }
 \arguments{
@@ -72,20 +74,25 @@ reproducible result (issue #84 of ChIPseeker)}
   1200 pairs were significant). `verbose = FALSE` or
   `options(epiSeeker.null_note = FALSE)` turns it off}
 
-\item{method}{`"permutation"` (default) or `"fisher"`. `"fisher"` needs `background`,
-which it uses as the universe, and makes no permutations (`nShuffle` is ignored): the
-units are the background regions (overlapping ones merged, adjacent ones kept apart, so
-tiles stay tiles) plus every query region that overlaps
-none of them; for each target set the units hit by both sets, by one or by neither form
-a 2x2 table, and the one-sided Cochran-Mantel-Haenszel test over `strata` bins of unit
-width gives the p-value (with `strata = 1`, Fisher's exact test). Stratifying by width
-matters: wide units are hit by both sets more often by chance, which makes an
-unstratified region-level test (as LOLA's) anti-conservative on universes of unequal
-region sizes. It is much faster than the permutation test}
+\item{method}{`"permutation"` (default), `"fisher"`, or `"cmh"` (synonym of `"fisher"` for
+the analytical stratified Cochran-Mantel-Haenszel test). `"cmh"` / `"fisher"` needs
+`background`, which it uses as the universe, and makes no permutations (`nShuffle` is
+ignored): the units are the background regions (overlapping ones merged, adjacent ones kept
+apart, so tiles stay tiles) plus every query region that overlaps none of them; for each
+target set the units hit by both sets, by one or by neither form a 2x2 table, and the
+one-sided Cochran-Mantel-Haenszel test over `strata` bins gives the p-value (with
+`strata = 1`, Fisher's exact test). Accepts `nullranges::MatchedGRanges` objects natively.}
 
-\item{strata}{number of bins of unit width (quantiles of log width) for the region-level
-test and the `odds_ratio` column; default 50 (units of identical width share a bin, so
-there can be fewer)}
+\item{strata}{number of analytical strata for the region-level CMH test and `odds_ratio`
+column; default 50 (`50` width quantiles when `stratify_by = "width"`, or `10 width x 5 GC`
+joint quantiles when `stratify_by = "width_gc"` and `BSgenome` is supplied).}
+
+\item{stratify_by}{Stratification axis for `"cmh"` / `"fisher"`: `"width"` (default, 50
+logarithmic width quantile bins) or `"width_gc"` (2D joint `width x GC` quantile bins,
+default `10 width x 5 GC = 50` strata, using `BSgenome` or an existing `gc` metadata column).}
+
+\item{BSgenome}{Optional `BSgenome` object, `BSgenome` package name, or named `DNAStringSet`
+used to compute unit GC content when `stratify_by = "width_gc"`.}
 }
 \value{
 a `peakOverlapResult`, which is a data.frame with one row per target peak set:

@@ -13,7 +13,8 @@ linkPeaksToGenes(
   distal_distance = NULL,
   exclude_own_anchor = FALSE,
   annoDb = NULL,
-  count_bystanders = FALSE
+  count_bystanders = FALSE,
+  tier = FALSE
 )
 }
 \arguments{
@@ -40,9 +41,12 @@ anchors the peak is in. Default `FALSE`.}
 \item{annoDb}{optional annotation package or `OrgDb`; with `anchor_flank` or
 `distal_distance`, adds `loop_symbols` and `nearest_symbol` for the gene ids}
 
-\item{count_bystanders}{logical; if `TRUE` (requires `TxDb`), adds `min_skipped_genes`, the
-minimum number of distinct gene TSSs lying strictly between each distal peak midpoint and
-its loop-linked target gene TSSs (`NA` for promoter peaks or peaks with no loop genes). Default `FALSE`.}
+\item{count_bystanders}{logical; count the minimum number of intervening TSSs skipped between
+each distal peak and its loop-linked genes (needs `TxDb`).}
+
+\item{tier}{logical; if `TRUE`, return the tidy 3-tier evidence-graded attribution table
+(`Tier1_Promoter`, `Tier2_3DLoop` with `skipped_bystander`, `Tier3_Distal1D`) matching
+`seq2gene(..., loops = loops, tier = TRUE)`. Default `FALSE` preserves legacy output.}
 }
 \value{
 a data frame with one row per peak, in the order of `peak`: coordinates,

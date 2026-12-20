@@ -4,31 +4,73 @@
 \alias{seq2gene}
 \title{seq2gene}
 \usage{
-seq2gene(seq, tssRegion, flankDistance, TxDb, sameStrand = FALSE)
+seq2gene(
+  seq,
+  tssRegion = c(-1000, 1000),
+  flankDistance = 3000,
+  TxDb = NULL,
+  sameStrand = FALSE,
+  loops = NULL,
+  tier = FALSE,
+  annoDb = NULL,
+  ...
+)
 }
 \arguments{
-\item{seq}{genomic regions in GRanges object}
+\item{seq}{A `GRanges`, `regionAnno` (`csAnno`), `regionAnnoList` (`csAnnoList`),
+or `loopAnno` object.}
 
-\item{tssRegion}{TSS region}
+\item{tssRegion}{Numeric vector of length 2 giving the promoter window around TSS.}
 
-\item{flankDistance}{flanking search radius}
+\item{flankDistance}{Numeric flanking search radius in bp.}
 
-\item{TxDb}{TxDb object}
+\item{TxDb}{Optional `TxDb` object (required when `seq` is an unannotated `GRanges`).}
 
-\item{sameStrand}{logical, whether find nearest/overlap gene in the same strand}
+\item{sameStrand}{Logical; whether to restrict to same-strand genes.}
+
+\item{loops}{Optional `loopAnno` (or `GInteractions` when `TxDb` is supplied)
+to link regions to distal loop-partner candidate genes via [linkPeaksToGenes()].}
+
+\item{tier}{Logical; if `FALSE` (default), preserves legacy return types (character
+vector of unique gene IDs for 1D objects, named list of gene-ID vectors for
+`regionAnnoList` ready for `clusterProfiler::compareCluster()`, or the
+[linkPeaksToGenes()] data.frame when `loops` is supplied). If `TRUE`, returns
+a tidy evidence-tiered `data.frame` with columns `evidence_tier`,
+`skipped_bystander`, `skipped_bystander_gene`, `loop_span_bp`, and `distanceToTSS`.}
+
+\item{annoDb}{Optional `OrgDb` annotation package name (e.g. `"org.Hs.eg.db"`) used
+to populate `SYMBOL` when `tier = TRUE`.}
+
+\item{...}{Additional arguments forwarded to [linkPeaksToGenes()] when
+`loops` is supplied (such as `gene_ids`, `anchor_flank`, `count_bystanders`).}
 }
 \value{
-gene vector
+A character vector of unique gene IDs (or named list for `regionAnnoList`),
+  a [linkPeaksToGenes()] data.frame when `loops` is supplied with `tier = FALSE`,
+  or a tidy 3-tier evidence-graded `data.frame` when `tier = TRUE`.
 }
 \description{
-Annotate genomic regions to genes in many-to-many mapping
+Associate genomic regions or chromatin loops with candidate genes
 }
 \details{
-This function associates genomic regions with coding genes in a many-to-many mapping. It first maps genomic regions to host genes (either located in exon or intron), proximal genes (located in promoter regions) and flanking genes (located in upstream and downstream within user-specified distance).
+Maps 1D genomic regions (`GRanges`, `regionAnno` / `csAnno`, or grouped
+`regionAnnoList` / `csAnnoList`) to host, promoter-proximal, and flanking genes
+in a many-to-many mapping, or bridges straight to 3D chromatin loop partner genes
+when `loops` (`loopAnno`) is supplied (or when `seq` itself is a `loopAnno`).
+
+When `tier = TRUE`, classifies every peak-to-gene attribution into three explicit
+evidence tiers:
+\itemize{
+  \item \code{Tier1_Promoter}: direct TSS promoter window overlap.
+  \item \code{Tier2_3DLoop}: distal peak connected to a promoter anchor via physical
+    3D chromatin loop contact (`loops`), explicitly flagging `skipped_bystander = TRUE`
+    whenever the 3D partner skips the closest 1D linear TSS.
+  \item \code{Tier3_Distal1D}: distal 1D nearest-TSS fallback with distance-decay caution.
+}
 }
 \examples{
 data(seq2gene_result)
-seq2gene_result
+head(seq2gene_result)
 }
 \author{
 Guangchuang Yu

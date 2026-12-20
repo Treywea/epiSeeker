@@ -45,7 +45,7 @@ getBmMatrix(
 \arguments{
 \item{region}{base modification region in the form of dataframe, having columns of "chr","start" and "end"}
 
-\item{input}{the input data stored in BSseq objects or BSseqExtra objects}
+\item{input}{the input data stored in baseModData / bmData objects}
 
 \item{BSgenome}{genome reference}
 

@@ -6,7 +6,7 @@
 \alias{epiSeeker-package}
 \title{epiSeeker: Multi-Scale Epigenomic Annotation, Context Verification, and Visualization}
 \description{
-Implements a unified three-coordinate framework (intervals, single bases, and 3D chromatin loops) across bulk, single-cell, spatial, and single-molecule epigenomic assays. Provides genomic annotation, run-length encoded signal profiling, differentially methylated region and long-read modification adapters, distance-matched single-molecule co-occurrence and loop-rewiring controls, width-stratified overlap enrichment testing, GEO metadata mining, built-in context and genome-build checks, multi-track visualization, and traceable offline-auditable interpretation methods integrated with 'clusterProfiler'.
+Implements a unified three-coordinate framework (intervals, single bases, and 3D chromatin loops) across bulk, single-cell, spatial, and single-molecule epigenomic assays through four self-explanatory containers ('regionAnno', 'regionAnnoList', 'loopAnno', and 'baseModData') sharing 'fortify()', 'dplyr', quality-control, and visualization contracts. Provides genomic annotation, run-length encoded signal profiling, differentially methylated region and long-read modification adapters, distance-matched single-molecule co-occurrence and loop-rewiring controls, width-stratified overlap enrichment testing, GEO metadata mining, built-in context and genome-build checks, multi-track visualization, and traceable offline-auditable interpretation methods integrated with 'clusterProfiler'.
 }
 \seealso{
 Useful links:

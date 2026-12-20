@@ -260,19 +260,68 @@ readBedMethyl <- function(file, mod = NULL, sampleName = NULL) {
 #' strand, at the C on `+` reads and the G on `-` reads), for m6A reads of both strands (Fiber-seq
 #' reads carry m6A of both strands). Positions without any listed call are absent.
 #'
-#' @param x per-read calls from [readModCalls()].
+#' @param x per-read calls from [readModCalls()] or [readBaseMod()].
 #' @param type a base-level type, e.g. `"5mC"` or `"m6A"`.
 #' @param coverage `"auto"` (reads for fibertools tables; otherwise calls when unmodified calls
 #'   are present, else reads), `"calls"` or `"reads"`.
 #' @param sampleName sample name.
-#' @return a `bmData` with `Cov` and `Methylation`.
+#' @param BSgenome Optional `BSgenome` object, package name, or `DNAStringSet` reference sequence.
+#'   When supplied for positive-only formats (such as `fibertools`), evaluates **all** covered
+#'   canonical reference motif positions (`CG` for `5mC`/`5hmC`; `A`/`T` for `m6A`) across read
+#'   spans, recording `Methylation = 0` at covered unmodified sites instead of dropping them.
+#' @return a `baseModData` (`bmData`) with `Cov` and `Methylation`.
 #' @export
-summarizeModCalls <- function(x, type = "5mC", coverage = c("auto", "calls", "reads"), sampleName = "sample") {
+summarizeModCalls <- function(x, type = "5mC", coverage = c("auto", "calls", "reads"),
+                              sampleName = "sample", BSgenome = NULL) {
     coverage <- match.arg(coverage)
     if (!type %in% .sm_base_types && !type %in% x$type) stop("`type` must be a base-level call type in `x`.")
     y <- x[x$type == type]
-    if (!length(y)) stop("no calls of type ", type, ".")
-    if (coverage == "auto") coverage <- if (.sm_lists_negatives(y)) "calls" else "reads"
+    if (!length(y) && is.null(BSgenome)) stop("no calls of type ", type, ".")
+    if (coverage == "auto") coverage <- if (length(y) && .sm_lists_negatives(y)) "calls" else "reads"
+
+    if (!is.null(BSgenome)) {
+        reads <- metadata(x)$reads
+        if (is.null(reads) || !nrow(reads)) stop("`metadata(x)$reads` is required for `BSgenome` normalization.")
+        rg <- GRanges(reads$chr, IRanges(reads$start, reads$end))
+        ref_pos <- .ref_motif_positions(BSgenome, rg, type = type)
+        if (!length(ref_pos)) stop("no reference motif sites found within read spans for type ", type, ".")
+        cov <- GenomicRanges::countOverlaps(ref_pos, rg, ignore.strand = TRUE)
+        keep_cov <- cov > 0L
+        ref_pos <- ref_pos[keep_cov]
+        cov <- cov[keep_cov]
+        nmod <- integer(length(ref_pos))
+        y_mod <- y[!is.na(y$modified) & y$modified]
+        if (length(y_mod)) {
+            y_chr <- as.character(GenomicRanges::seqnames(y_mod))
+            y_pos <- GenomicRanges::start(y_mod)
+            if (type %in% c("5mC", "5hmC")) {
+                is_minus <- as.character(GenomicRanges::strand(y_mod)) == "-"
+                canon_pos <- ifelse(is_minus, pmax(1L, y_pos - 1L), y_pos)
+                y_gr <- GRanges(y_chr, IRanges(canon_pos, width = 1L))
+                on_ref <- IRanges::overlapsAny(y_gr, ref_pos, ignore.strand = TRUE)
+                if (any(!on_ref)) {
+                    y_sh <- GRanges(y_chr[!on_ref], IRanges(pmax(1L, y_pos[!on_ref] - 1L), width = 1L))
+                    sh_ok <- IRanges::overlapsAny(y_sh, ref_pos, ignore.strand = TRUE)
+                    canon_pos[!on_ref][sh_ok] <- pmax(1L, y_pos[!on_ref][sh_ok] - 1L)
+                    on_ref[!on_ref] <- sh_ok
+                }
+                uk <- !duplicated(paste(y_mod$read_id[on_ref], y_chr[on_ref], canon_pos[on_ref], sep = "\r"))
+                hit_gr <- GRanges(y_chr[on_ref][uk], IRanges(canon_pos[on_ref][uk], width = 1L))
+                nmod <- GenomicRanges::countOverlaps(ref_pos, hit_gr, ignore.strand = TRUE)
+            } else {
+                uk <- !duplicated(paste(y_mod$read_id, y_chr, y_pos, sep = "\r"))
+                hit_gr <- GRanges(y_chr[uk], IRanges(y_pos[uk], width = 1L))
+                nmod <- GenomicRanges::countOverlaps(ref_pos, hit_gr, ignore.strand = TRUE)
+            }
+        }
+        d <- data.frame(chr = as.character(GenomicRanges::seqnames(ref_pos)),
+                        pos = GenomicRanges::start(ref_pos),
+                        Cov = as.numeric(cov),
+                        Methylation = pmin(1.0, as.numeric(nmod) / as.numeric(cov)),
+                        stringsAsFactors = FALSE)
+        return(baseModData(makeBmDataFromData(data = list(d), sampleNames = sampleName)))
+    }
+
     key <- paste(as.character(GenomicRanges::seqnames(y)), GenomicRanges::start(y), sep = ":")
     pos <- y[!duplicated(key)]
     nmod <- as.vector(tapply(y$modified, factor(key, levels = unique(key)), sum))
@@ -292,7 +341,7 @@ summarizeModCalls <- function(x, type = "5mC", coverage = c("auto", "calls", "re
     }
     d <- data.frame(chr = as.character(GenomicRanges::seqnames(pos)), pos = GenomicRanges::start(pos),
                     Cov = cov, Methylation = nmod / cov, stringsAsFactors = FALSE)
-    makeBmDataFromData(data = list(d), sampleNames = sampleName)
+    baseModData(makeBmDataFromData(data = list(d), sampleNames = sampleName))
 }
 
 #' Per-read values over regions

@@ -3,16 +3,65 @@
 \docType{class}
 \name{bmData-class}
 \alias{bmData-class}
-\title{bmData Class}
+\alias{baseModData-class}
+\alias{bmData}
+\alias{as.data.frame,bmData-method}
+\title{bmData and baseModData Classes}
+\usage{
+bmData(
+  value1 = NULL,
+  value2 = NULL,
+  pos = NULL,
+  chr = NULL,
+  gr = NULL,
+  sampleNames = NULL,
+  valueNames = NULL,
+  ...
+)
+
+\S4method{as.data.frame}{bmData}(x, row.names = NULL, optional = FALSE, ...)
+}
+\arguments{
+\item{value1}{First assay matrix (sites x samples), or an existing
+`RangedSummarizedExperiment` / `BSseq` object to coerce.}
+
+\item{value2}{Optional second assay matrix (sites x samples, e.g. methylation
+level alongside coverage).}
+
+\item{pos}{Numeric vector of 1-based genomic positions (when `gr` is `NULL`).}
+
+\item{chr}{Character vector of chromosome names (when `gr` is `NULL`).}
+
+\item{gr}{A [GenomicRanges::GRanges] object of 1-bp modification loci.}
+
+\item{sampleNames}{Optional character vector of sample names.}
+
+\item{valueNames}{Optional character vector naming the supplied assay(s)
+(e.g. `c("Cov", "Methylation")`).}
+
+\item{...}{Optional metadata arguments (such as `pData` / `colData`).}
+
+\item{x}{A `baseModData` (`bmData`) object.}
+
+\item{row.names}{Optional row names.}
+
+\item{optional}{Logical, passed to `as.data.frame`.}
+}
 \value{
-bmData object
+A `baseModData` (`bmData`) S4 object.
 }
 \description{
-This class added extra data to [bsseq::BSseq-class]. Change the assays by storing
-    M/Cov to any value1/2
+S4 container hierarchy for single-base and single-molecule modification
+assays (WGBS, EM-seq, TAB-seq, RRBS, Nanopore/PacBio `bedMethyl`, and
+Fiber-seq m6A/5mC pileups). `baseModData` is the primary self-explanatory
+class in `epiSeeker` and inherits directly from `bmData` and
+[SummarizedExperiment::RangedSummarizedExperiment-class] with zero extra
+slots so all Bioconductor `SummarizedExperiment` accessors (`assay()`,
+`assays()`, `rowRanges()`, `colData()`) and legacy `bmData` workflows work
+interchangeably.
 }
 \seealso{
-bmData class inherits [SummarizedExperiment::RangedSummarizedExperiment-class],
-    other slots see [SummarizedExperiment::RangedSummarizedExperiment]
+[baseModData()], [makeBmDataFromData()], [readBedMethyl()],
+  [summarizeModCalls()], [SummarizedExperiment::RangedSummarizedExperiment-class]
 }
 \keyword{classes}

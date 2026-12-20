@@ -3,7 +3,40 @@
 S3method(arrange,GRanges)
 S3method(as.data.frame,csAnno)
 S3method(as.data.frame,loopAnno)
+S3method(as.regionAnnoList,ArchRProject)
+S3method(as.regionAnnoList,GRangesList)
+S3method(as.regionAnnoList,Seurat)
+S3method(as.regionAnnoList,SimpleList)
+S3method(as.regionAnnoList,csAnnoList)
+S3method(as.regionAnnoList,data.frame)
+S3method(as.regionAnnoList,default)
+S3method(as.regionAnnoList,list)
+S3method(as.regionAnnoList,regionAnnoList)
+S3method(base::as.data.frame,bmData)
+S3method(base::as.data.frame,csAnnoList)
+S3method(dplyr::arrange,bmData)
+S3method(dplyr::arrange,csAnno)
+S3method(dplyr::arrange,csAnnoList)
+S3method(dplyr::arrange,loopAnno)
+S3method(dplyr::filter,bmData)
+S3method(dplyr::filter,csAnno)
+S3method(dplyr::filter,csAnnoList)
+S3method(dplyr::filter,loopAnno)
+S3method(dplyr::mutate,bmData)
+S3method(dplyr::mutate,csAnno)
+S3method(dplyr::mutate,csAnnoList)
+S3method(dplyr::mutate,loopAnno)
+S3method(dplyr::slice,GRanges)
+S3method(dplyr::slice,bmData)
+S3method(dplyr::slice,csAnno)
+S3method(dplyr::slice,csAnnoList)
+S3method(dplyr::slice,loopAnno)
 S3method(filter,GRanges)
+S3method(ggplot2::fortify,bmData)
+S3method(ggplot2::fortify,csAnno)
+S3method(ggplot2::fortify,csAnnoList)
+S3method(ggplot2::fortify,loopAnno)
+S3method(ggplot2::fortify,peakOverlapResult)
 S3method(mutate,GRanges)
 S3method(print,seq_digest)
 S3method(print,seq_interpretation)
@@ -14,8 +47,11 @@ export(annoChecks)
 export(annoSource)
 export(annotateGroups)
 export(annotateLoops)
+export(annotatePeak)
 export(annotateSeq)
 export(as.GRanges)
+export(as.regionAnnoList)
+export(baseModData)
 export(bmData)
 export(combine_csAnno)
 export(csAnnoList)
@@ -24,6 +60,7 @@ export(downloadGSMbedFiles)
 export(dropAnno)
 export(enrichAnnoOverlap)
 export(enrichPeakOverlap)
+export(fortify)
 export(fragmentsToGroups)
 export(getAnnoStat)
 export(getBioRegion)
@@ -61,6 +98,7 @@ export(plotMotifProf)
 export(plotPeakHeatmap)
 export(plotPeakProf)
 export(plotSpatialGroups)
+export(readBaseMod)
 export(readBedMethyl)
 export(readDMR)
 export(readFragments)
@@ -68,6 +106,7 @@ export(readLoops)
 export(readModCalls)
 export(readPeakFile)
 export(readSpotPositions)
+export(regionAnnoList)
 export(rel)
 export(rewireLoops)
 export(seq2gene)
@@ -78,10 +117,16 @@ export(summarizeModCalls)
 export(vennpie)
 export(vennplot)
 export(vennplot.peakfile)
+export(verify_interpretation)
+exportClasses(baseModData)
 exportClasses(bmData)
 exportClasses(csAnno)
 exportClasses(csAnnoList)
 exportClasses(loopAnno)
+exportClasses(regionAnno)
+exportClasses(regionAnnoList)
+exportMethods("[")
+exportMethods(as.data.frame)
 exportMethods(getBmMatrix)
 exportMethods(interpret)
 exportMethods(makeBmDataFromData)
@@ -97,11 +142,13 @@ import(IRanges)
 import(ggplot2)
 importClassesFrom(InteractionSet,GInteractions)
 importClassesFrom(SummarizedExperiment,RangedSummarizedExperiment)
+importClassesFrom(bsseq,BSseq)
 importFrom(AnnotationDbi,
   get,
   select
 )
 importFrom(BiocGenerics,
+  as.data.frame,
   end,
   start,
   unstrand
@@ -123,7 +170,6 @@ importFrom(GenomicRanges,
   GRanges,
   GRangesList,
   findOverlaps,
-  granges,
   makeGRangesFromDataFrame,
   mcols,
   seqnames,
@@ -161,13 +207,16 @@ importFrom(S4Vectors,
   runValue,
   splitAsList,
   subjectHits,
-  tail
+  tail,
+  unstrsplit
 )
 importFrom(SummarizedExperiment,
   "assays<-",
   SummarizedExperiment,
   assayNames,
-  assays
+  assays,
+  colData,
+  rowRanges
 )
 importFrom(aplot,
   insert_bottom,
@@ -176,10 +225,6 @@ importFrom(aplot,
 importFrom(boot,
   boot,
   boot.ci
-)
-importFrom(bsseq,
-  BSseq,
-  pData
 )
 importFrom(clusterProfiler,interpret)
 importFrom(dplyr,
@@ -202,6 +247,7 @@ importFrom(ggplot2,
   element_rect,
   element_text,
   facet_grid,
+  fortify,
   geom_bar,
   geom_blank,
   geom_boxplot,

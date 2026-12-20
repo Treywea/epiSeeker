@@ -7,13 +7,21 @@
 as.GRanges(x)
 }
 \arguments{
-\item{x}{csAnno object}
+\item{x}{A `regionAnno` (`csAnno`), `regionAnnoList` (`csAnnoList`),
+`loopAnno`, `baseModData` (`bmData`), or `GRanges` object.}
 }
 \value{
-GRanges object
+A [GenomicRanges::GRanges] object.
 }
 \description{
-convert csAnno object to GRanges
+Coerce epiSeeker annotation and base-modification objects to GRanges
+}
+\details{
+Extracts a [GenomicRanges::GRanges] representation across all four core
+`epiSeeker` containers: annotated intervals (`regionAnno` / `csAnno`),
+grouped interval collections (`regionAnnoList` / `csAnnoList`, tagged with a
+`.id` group column), 3D chromatin loop anchors (`loopAnno`), and base-level
+modification matrices (`baseModData` / `bmData`).
 }
 \examples{
 data(peakAnno)

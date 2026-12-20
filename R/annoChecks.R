@@ -62,18 +62,58 @@
 #' in the matrix because they are not longer than the number of bins). For a list of
 #' matrices it returns a list.
 #'
-#' @param x a `csAnno` object, or a tag matrix (or list of them) from `getTagMatrix()`
-#' @return a list with elements `build`, `dropped` and, if checked, `assay` (`csAnno`), or
-#'   `build` and `short_regions` (tag matrix), or `NULL`
+#' @param x A `regionAnno` (`csAnno`), `regionAnnoList` (`csAnnoList`),
+#'   `loopAnno`, `baseModData` (`bmData`), tag matrix (or list of matrices) from
+#'   [getTagMatrix()], or raw `GRanges` / `GInteractions` (when `TxDb` is given).
+#' @param TxDb Optional `TxDb` or `GRanges` reference used to run an on-the-fly
+#'   genome-build and chromosome-bound check on raw `GRanges`, `GInteractions`,
+#'   or `baseModData` inputs.
+#' @return A list of quality-control records (`build`, `dropped`, `assay`, or
+#'   modality-specific check fields), a named list of such records for grouped
+#'   collections, or `NULL` for legacy objects created prior to check recording.
 #' @examples
 #' data(peakAnno)
 #' annoChecks(peakAnno)
 #' @export
-annoChecks <- function(x) {
-    if (is(x, "csAnno")) return(S4Vectors::metadata(x@anno)$annoChecks)
+annoChecks <- function(x, TxDb = NULL) {
+    if (is(x, "csAnno")) {
+        chk <- S4Vectors::metadata(x@anno)$annoChecks
+        if (is.null(chk) && !is.null(TxDb)) {
+            return(list(build = .build_check(x@anno, TxDb, ref_label = "TxDb")))
+        }
+        return(chk)
+    }
+    if (is(x, "loopAnno")) {
+        anch_chk <- annoChecks(x@anchors, TxDb = TxDb)
+        return(list(
+            build = anch_chk$build,
+            dropped = anch_chk$dropped,
+            anchors = anch_chk,
+            loopSource = S4Vectors::metadata(x@loops)$loopSource,
+            n_loops = length(x@loops)
+        ))
+    }
+    if (is(x, "bmData")) {
+        rr <- SummarizedExperiment::rowRanges(x)
+        bld <- S4Vectors::metadata(x)$annoChecks$build
+        if (is.null(bld) && !is.null(TxDb)) {
+            bld <- .build_check(rr, TxDb, ref_label = "TxDb")
+        }
+        return(list(
+            build = bld,
+            n_sites = nrow(x),
+            n_samples = ncol(x),
+            assays = SummarizedExperiment::assayNames(x),
+            seqlevels = GenomeInfoDb::seqlevelsInUse(rr)
+        ))
+    }
+    if ((is(x, "GRanges") || is(x, "GInteractions")) && !is.null(TxDb)) {
+        gr <- if (is(x, "GInteractions")) InteractionSet::regions(x) else x
+        return(list(build = .build_check(gr, TxDb, ref_label = "TxDb")))
+    }
     if (is.matrix(x)) return(attr(x, "checks"))
-    if (is.list(x) && !is.data.frame(x)) return(lapply(x, annoChecks))
-    stop("`x` must be a csAnno object or a tag matrix from getTagMatrix().")
+    if (is.list(x) && !is.data.frame(x)) return(lapply(x, annoChecks, TxDb = TxDb))
+    stop("`x` must be a regionAnno (csAnno), regionAnnoList, loopAnno, baseModData (bmData), tag matrix, or GRanges/GInteractions with `TxDb` supplied.")
 }
 
 ## the transcription start sites of the features annotateSeq() uses

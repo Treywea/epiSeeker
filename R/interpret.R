@@ -180,6 +180,57 @@ setMethod("interpret", "peakOverlapResult", function(x, ...) {
     NA_character_
 }
 
+## Fallback for local OpenAI-compatible inference engines (e.g., muse-inference) that reject
+## `response_format` (HTTP 400) while supporting OpenAI `tools` JSON-schema function calling.
+.seq_generate_tools_fallback <- function(model, prompt, schema, system, temperature, max_tokens, reasoning) {
+    base_url <- Sys.getenv("OPENAI_BASE_URL", unset = "")
+    if (!nzchar(base_url) || !requireNamespace("httr2", quietly = TRUE) ||
+        !requireNamespace("jsonlite", quietly = TRUE)) {
+        return(NULL)
+    }
+    m_id <- if (is.character(model)) sub("^[^:]+:", "", model) else "default"
+    api_key <- Sys.getenv("OPENAI_API_KEY", unset = "local")
+    clean_schema <- jsonlite::fromJSON(jsonlite::toJSON(unclass(schema), auto_unbox = TRUE),
+                                       simplifyVector = FALSE)
+    body <- list(
+        model = m_id,
+        messages = list(
+            list(role = "system", content = system),
+            list(role = "user", content = prompt)
+        ),
+        tools = list(list(
+            type = "function",
+            `function` = list(
+                name = "seq_interpretation",
+                description = "Emit structured regulomic interpretation matching seq_interpretation schema.",
+                parameters = clean_schema
+            )
+        )),
+        tool_choice = list(type = "function", `function` = list(name = "seq_interpretation")),
+        max_tokens = as.integer(max_tokens)
+    )
+    if (!is.null(temperature)) body$temperature <- temperature
+    if (is.character(reasoning) && nzchar(reasoning)) body$reasoning_effort <- reasoning
+    req <- httr2::request(paste0(sub("/+$", "", base_url), "/chat/completions")) |>
+        httr2::req_headers(Authorization = paste("Bearer", api_key),
+                           `Content-Type` = "application/json") |>
+        httr2::req_body_json(body, auto_unbox = TRUE) |>
+        httr2::req_timeout(180)
+    resp <- httr2::req_perform(req)
+    js <- httr2::resp_body_json(resp, simplifyVector = FALSE)
+    tc <- js$choices[[1]]$message$tool_calls[[1]]
+    parsed <- jsonlite::fromJSON(tc$`function`$arguments, simplifyVector = FALSE)
+    list(
+        object = parsed,
+        text = tc$`function`$arguments,
+        finish_reason = "stop",
+        model = js$model %||% m_id,
+        usage = js$usage
+    )
+}
+
+`%||%` <- function(a, b) if (!is.null(a)) a else b
+
 ## One structured call, recorded whether it succeeds or not.
 .seq_generate <- function(collector, model, prompt, schema, system, temperature, max_tokens,
                           reasoning = NULL, stage = "interpret") {
@@ -192,6 +243,15 @@ setMethod("interpret", "peakOverlapResult", function(x, ...) {
     if (!is.null(reasoning)) args$reasoning <- reasoning
     cap <- tryCatch(list(gen = do.call(aisdk::generate_object, args), err = NULL),
                     error = function(e) list(gen = NULL, err = conditionMessage(e)))
+    if (!.seq_call_ok(cap$gen) && nzchar(Sys.getenv("OPENAI_BASE_URL", unset = ""))) {
+        fb <- tryCatch(
+            list(gen = .seq_generate_tools_fallback(model, prompt, schema, system,
+                                                    temperature, max_tokens, reasoning),
+                 err = NULL),
+            error = function(e) list(gen = NULL, err = conditionMessage(e))
+        )
+        if (.seq_call_ok(fb$gen)) cap <- fb
+    }
     .prov_record(collector, stage, model, system, prompt, "seq_interpretation", temperature,
                  max_tokens, gen = cap$gen, t0 = t0, error_message = cap$err, reasoning = reasoning)
     cap$gen

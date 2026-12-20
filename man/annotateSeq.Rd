@@ -2,9 +2,31 @@
 % Please edit documentation in R/annotateSeq.R
 \name{annotateSeq}
 \alias{annotateSeq}
+\alias{annotatePeak}
 \title{annotateSeq}
 \usage{
 annotateSeq(
+  peak,
+  tssRegion = c(-3000, 3000),
+  TxDb = NULL,
+  level = "transcript",
+  assignGenomicAnnotation = TRUE,
+  genomicAnnotationPriority = c("Promoter", "5UTR", "3UTR", "Exon", "Intron",
+    "Downstream", "Intergenic"),
+  annoDb = NULL,
+  addFlankGeneInfo = FALSE,
+  flankDistance = 5000,
+  sameStrand = FALSE,
+  ignoreOverlap = FALSE,
+  ignoreUpstream = FALSE,
+  ignoreDownstream = FALSE,
+  overlap = "TSS",
+  verbose = TRUE,
+  columns = c("ENTREZID", "ENSEMBL", "SYMBOL", "GENENAME"),
+  assay = NULL
+)
+
+annotatePeak(
   peak,
   tssRegion = c(-3000, 3000),
   TxDb = NULL,

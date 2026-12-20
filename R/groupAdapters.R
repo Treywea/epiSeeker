@@ -286,7 +286,7 @@ annotateGroups <- function(x, ..., resolution = c("single-cell", "spatial", "bul
             }
         }
     }
-    csAnnoList(stats::setNames(res, names(x)))
+    regionAnnoList(stats::setNames(res, names(x)))
 }
 
 #' What the groups of a csAnnoList are

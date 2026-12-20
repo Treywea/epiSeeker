@@ -4,14 +4,21 @@
 \alias{annoChecks}
 \title{What the checks of annotateSeq found}
 \usage{
-annoChecks(x)
+annoChecks(x, TxDb = NULL)
 }
 \arguments{
-\item{x}{a `csAnno` object, or a tag matrix (or list of them) from `getTagMatrix()`}
+\item{x}{A `regionAnno` (`csAnno`), `regionAnnoList` (`csAnnoList`),
+`loopAnno`, `baseModData` (`bmData`), tag matrix (or list of matrices) from
+[getTagMatrix()], or raw `GRanges` / `GInteractions` (when `TxDb` is given).}
+
+\item{TxDb}{Optional `TxDb` or `GRanges` reference used to run an on-the-fly
+genome-build and chromosome-bound check on raw `GRanges`, `GInteractions`,
+or `baseModData` inputs.}
 }
 \value{
-a list with elements `build`, `dropped` and, if checked, `assay` (`csAnno`), or
-  `build` and `short_regions` (tag matrix), or `NULL`
+A list of quality-control records (`build`, `dropped`, `assay`, or
+  modality-specific check fields), a named list of such records for grouped
+  collections, or `NULL` for legacy objects created prior to check recording.
 }
 \description{
 `annotateSeq()` checks two silent errors and keeps what it finds with the annotation:

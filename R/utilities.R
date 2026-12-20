@@ -1001,40 +1001,18 @@ make_Methylation_reference <- function(input, cover_depth) {
 
 #' @importFrom SummarizedExperiment assayNames
 make_reference <- function(input) {
-    ## make the  reference from bmData object
-    reference <- input@rowRanges
-
-    ## extract the valueNames
-    aName <- assayNames(input)
-
-    n0 <- length(aName)
-
-    if (n0 == 1) {
-        for (i in input@colData@rownames) {
-            value <- input@assays@data@listData[[aName]][, i]
-
-            command <- paste0("mcols(reference)$", i, "_", aName, "<- value")
-
-            eval(parse(text = command))
-        }
-    } else {
-        for (i in input@colData@rownames) {
-            aName1 <- aName[1]
-            aName2 <- aName[2]
-
-            value1 <- input@assays@data@listData[[aName1]][, i]
-            value2 <- input@assays@data@listData[[aName2]][, i]
-
-            command <- paste0("mcols(reference)$", i, "_", aName1, "<- value1")
-
-            eval(parse(text = command))
-
-            command <- paste0("mcols(reference)$", i, "_", aName2, "<- value2")
-
-            eval(parse(text = command))
+    ## Build GRanges with <sample>_<assay> metadata columns without eval(parse())
+    reference <- SummarizedExperiment::rowRanges(input)
+    aNames <- SummarizedExperiment::assayNames(input)
+    sNames <- colnames(input)
+    if (is.null(sNames)) sNames <- rownames(SummarizedExperiment::colData(input))
+    for (i in seq_along(sNames)) {
+        sn <- sNames[i]
+        for (an in aNames) {
+            mat <- SummarizedExperiment::assay(input, an, withDimnames = FALSE)
+            S4Vectors::mcols(reference)[[paste0(sn, "_", an)]] <- mat[, i]
         }
     }
-
     return(reference)
 }
 

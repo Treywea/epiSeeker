@@ -185,19 +185,22 @@ enrichAnnoOverlap <- function(queryPeak, targetPeak, TxDb = NULL, pAdjustMethod 
 #'   chromatin: on 20 ENCODE TF ChIP-seq peak sets against 60 reference sets, 1181 of the
 #'   1200 pairs were significant). `verbose = FALSE` or
 #'   `options(epiSeeker.null_note = FALSE)` turns it off
-#' @param method `"permutation"` (default) or `"fisher"`. `"fisher"` needs `background`,
-#'   which it uses as the universe, and makes no permutations (`nShuffle` is ignored): the
-#'   units are the background regions (overlapping ones merged, adjacent ones kept apart, so
-#'   tiles stay tiles) plus every query region that overlaps
-#'   none of them; for each target set the units hit by both sets, by one or by neither form
-#'   a 2x2 table, and the one-sided Cochran-Mantel-Haenszel test over `strata` bins of unit
-#'   width gives the p-value (with `strata = 1`, Fisher's exact test). Stratifying by width
-#'   matters: wide units are hit by both sets more often by chance, which makes an
-#'   unstratified region-level test (as LOLA's) anti-conservative on universes of unequal
-#'   region sizes. It is much faster than the permutation test
-#' @param strata number of bins of unit width (quantiles of log width) for the region-level
-#'   test and the `odds_ratio` column; default 50 (units of identical width share a bin, so
-#'   there can be fewer)
+#' @param method `"permutation"` (default), `"fisher"`, or `"cmh"` (synonym of `"fisher"` for
+#'   the analytical stratified Cochran-Mantel-Haenszel test). `"cmh"` / `"fisher"` needs
+#'   `background`, which it uses as the universe, and makes no permutations (`nShuffle` is
+#'   ignored): the units are the background regions (overlapping ones merged, adjacent ones kept
+#'   apart, so tiles stay tiles) plus every query region that overlaps none of them; for each
+#'   target set the units hit by both sets, by one or by neither form a 2x2 table, and the
+#'   one-sided Cochran-Mantel-Haenszel test over `strata` bins gives the p-value (with
+#'   `strata = 1`, Fisher's exact test). Accepts `nullranges::MatchedGRanges` objects natively.
+#' @param strata number of analytical strata for the region-level CMH test and `odds_ratio`
+#'   column; default 50 (`50` width quantiles when `stratify_by = "width"`, or `10 width x 5 GC`
+#'   joint quantiles when `stratify_by = "width_gc"` and `BSgenome` is supplied).
+#' @param stratify_by Stratification axis for `"cmh"` / `"fisher"`: `"width"` (default, 50
+#'   logarithmic width quantile bins) or `"width_gc"` (2D joint `width x GC` quantile bins,
+#'   default `10 width x 5 GC = 50` strata, using `BSgenome` or an existing `gc` metadata column).
+#' @param BSgenome Optional `BSgenome` object, `BSgenome` package name, or named `DNAStringSet`
+#'   used to compute unit GC content when `stratify_by = "width_gc"`.
 #' @return a `peakOverlapResult`, which is a data.frame with one row per target peak set:
 #'   `qSample`, `tSample`, `qLen`, `tLen`, `N_OL`, `pvalue`, `p.adjust`, and three effect
 #'   sizes that need no permutation: `jaccard` (shared base pairs over the base pairs of the
@@ -231,15 +234,18 @@ enrichAnnoOverlap <- function(queryPeak, targetPeak, TxDb = NULL, pAdjustMethod 
 enrichPeakOverlap <- function(queryPeak, targetPeak, TxDb = NULL, pAdjustMethod = "BH", nShuffle = 1000,
                               chainFile = NULL, pool = TRUE, mc.cores = detectCores() - 1, verbose = TRUE,
                               symmetric = FALSE, background = NULL,
-                              method = c("permutation", "fisher"), strata = 50) {
+                              method = c("permutation", "fisher", "cmh"), strata = 50,
+                              stratify_by = c("width", "width_gc"), BSgenome = NULL) {
     method <- match.arg(method)
-    if (method == "fisher" && is.null(background)) {
-        stop("method = \"fisher\" needs `background`, the universe the test counts regions in ",
+    stratify_by <- match.arg(stratify_by)
+    is_cmh <- method %in% c("fisher", "cmh")
+    if (is_cmh && is.null(background)) {
+        stop("method = \"", method, "\" needs `background`, the universe the test counts regions in ",
              "(for example open chromatin of the cell type).")
     }
     TxDb <- loadTxDb(TxDb)
-    if ((is.list(queryPeak) && !is.data.frame(queryPeak) && !is(queryPeak, "GRanges")) ||
-        is(queryPeak, "GRangesList")) {
+    if ((is.list(queryPeak) && !is.data.frame(queryPeak) && !is(queryPeak, "GRanges") &&
+         !is(queryPeak, "MatchedGRanges")) || is(queryPeak, "GRangesList")) {
         q_list <- as.list(queryPeak)
         q_names <- names(q_list)
         if (is.null(q_names) || any(!nzchar(q_names))) q_names <- paste0("query", seq_along(q_list))
@@ -248,7 +254,8 @@ enrichPeakOverlap <- function(queryPeak, targetPeak, TxDb = NULL, pAdjustMethod 
                 queryPeak = q_list[[i]], targetPeak = targetPeak, TxDb = TxDb,
                 pAdjustMethod = pAdjustMethod, nShuffle = nShuffle, chainFile = chainFile,
                 pool = pool, mc.cores = 1, verbose = FALSE, symmetric = symmetric,
-                background = background, method = method, strata = strata
+                background = background, method = method, strata = strata,
+                stratify_by = stratify_by, BSgenome = BSgenome
             )
             df <- as.data.frame(r)
             df$qSample <- q_names[i]
@@ -262,19 +269,22 @@ enrichPeakOverlap <- function(queryPeak, targetPeak, TxDb = NULL, pAdjustMethod 
         res <- do.call(rbind, rows)
         rownames(res) <- NULL
         if (!all(is.na(res$pvalue))) res$p.adjust <- stats::p.adjust(res$pvalue, method = pAdjustMethod)
-        return(.as_peakOverlapResult(res, nShuffle = if (method == "fisher") 0 else nShuffle,
+        return(.as_peakOverlapResult(res, nShuffle = if (is_cmh) 0 else nShuffle,
                                      pool = pool, symmetric = symmetric, pAdjustMethod = pAdjustMethod,
                                      chainFile = chainFile, TxDb = TxDb,
-                                     null = paste0("multi-query (", length(q_list), " queries), ", method),
+                                     null = paste0("multi-query (", length(q_list), " queries), ", method, " [", stratify_by, "]"),
                                      method = method))
     }
-    query.gr <- loadPeak(queryPeak)
-    if (is(targetPeak[1], "GRanges") || is(targetPeak[[1]], "GRanges")) {
-        ## a single GRanges (or a list of GRanges) is accepted; a bare GRanges
-        ## has to be wrapped in a list, the overlap code below works on a list
-        ## of target peak sets and used to fail with
-        ## "GRanges objects don't support [[, as.list(), lapply()"
-        target.gr <- if (is(targetPeak, "GRanges")) list(targetPeak) else targetPeak
+    query.gr <- .coerce_overlap_gr(queryPeak, role = "peaks")
+    if (is(targetPeak, "GRanges") || is(targetPeak, "MatchedGRanges") ||
+        (is.list(targetPeak) && length(targetPeak) > 0L &&
+         (is(targetPeak[[1]], "GRanges") || is(targetPeak[[1]], "MatchedGRanges")))) {
+        ## a single GRanges / MatchedGRanges (or a list of them) is accepted
+        target.gr <- if (is(targetPeak, "GRanges") || is(targetPeak, "MatchedGRanges")) {
+            list(.coerce_overlap_gr(targetPeak, role = "peaks"))
+        } else {
+            lapply(targetPeak, .coerce_overlap_gr, role = "peaks")
+        }
         targetFiles <- NULL
     } else {
         targetFiles <- parse_targetPeak_Param(targetPeak)
@@ -292,7 +302,7 @@ enrichPeakOverlap <- function(queryPeak, targetPeak, TxDb = NULL, pAdjustMethod 
     query.gr <- .unstrand_gr(query.gr)
     target.gr <- lapply(target.gr, .unstrand_gr)
 
-    if (is(queryPeak, "GRanges")) {
+    if (is(queryPeak, "GRanges") || is(queryPeak, "MatchedGRanges")) {
         qSample <- "queryPeak"
     } else {
         ## remove path, only keep file name
@@ -311,10 +321,15 @@ enrichPeakOverlap <- function(queryPeak, targetPeak, TxDb = NULL, pAdjustMethod 
     if (is.null(background) && nShuffle >= 1 && verbose) .note_whole_genome_null()
 
     ## region-level 2x2 against the background: the odds ratio for every call with a
-    ## background, and the test itself for method = "fisher"
-    ft <- if (!is.null(background)) .overlap_fisher(query.gr, target.gr, background, strata) else NULL
+    ## background, and the test itself for method = "cmh" / "fisher"
+    ft <- if (!is.null(background)) {
+        .overlap_fisher(query.gr, target.gr, background, strata,
+                        stratify_by = stratify_by, BSgenome = BSgenome)
+    } else {
+        NULL
+    }
 
-    if (method == "fisher") {
+    if (is_cmh) {
         es <- .overlap_effect_size(query.gr, target.gr)
         res <- data.frame(
             qSample = qSample,
@@ -495,6 +510,8 @@ setOldClass(c("peakOverlapResult", "data.frame"))
                                 pAdjustMethod = pAdjustMethod, liftOver = !is.null(chainFile),
                                 genome = genome, null = null, method = method, strand = "ignored",
                                 strata = if (is.null(fisher)) NA_integer_ else fisher$strata,
+                                stratify_by = if (is.null(fisher)) NA_character_ else fisher$stratify_by,
+                                background_class = if (is.null(fisher)) NA_character_ else fisher$background_class,
                                 universe_units = if (is.null(fisher)) NA_integer_ else fisher$units,
                                 query_outside_universe = if (is.null(fisher)) NA_integer_ else fisher$query_outside,
                                 target_outside_universe = if (is.null(fisher)) NA_integer_ else fisher$target_outside,
@@ -509,26 +526,86 @@ setOldClass(c("peakOverlapResult", "data.frame"))
 }
 
 .fisher_null_label <- function(ft) {
+    strat_desc <- if (identical(ft$stratify_by, "width_gc")) "joint (width x GC)" else "width"
     sprintf(paste("region-level test against the background: %d units (%d query regions outside it",
-                  "added as units), Cochran-Mantel-Haenszel over %d width strata"),
-            ft$units, ft$query_outside, ft$strata)
+                  "added as units), Cochran-Mantel-Haenszel over %d %s strata"),
+            ft$units, ft$query_outside, ft$strata, strat_desc)
 }
 
-## Region-level 2x2 of every target set against a universe (LOLA's design), stratified by
-## the width of the universe regions. Units are the regions of reduce(background,
-## min.gapwidth = 0) plus every
-## query region that overlaps none of them, so each query region falls in a unit and the
-## counts are consistent (LOLA's raw mode fails with "Negative b entry" when query regions
-## lie outside the universe). A unit is hit when it overlaps at least one region of the set
-## (strand ignored); a = hit by both, b = target only, c = query only, d = neither. Wide
-## units are hit by both sets more often by chance, so width confounds a plain 2x2: units
-## are grouped into `strata` bins by quantiles of log width and combined with the
-## Mantel-Haenszel odds ratio and the one-sided Cochran-Mantel-Haenszel test (continuity
-## corrected). With strata = 1 the p-value is the exact hypergeometric tail (Fisher's exact
-## test, alternative "greater") and the odds ratio the sample odds ratio.
-.overlap_fisher <- function(query.gr, target.gr, background, strata = 50) {
+## Native coercion for GRanges, nullranges::MatchedGRanges / Matched, and peak file paths
+.coerce_overlap_gr <- function(x, role = c("peaks", "background")) {
+    role <- match.arg(role)
+    is_mg <- is(x, "MatchedGRanges") || inherits(x, "MatchedGRanges") || is(x, "Matched")
+    if (is_mg) {
+        base_gr <- tryCatch(GenomicRanges::granges(x), error = function(e) NULL)
+        if (is.null(base_gr) && isS4(x) && "delegate" %in% methods::slotNames(x)) {
+            base_gr <- GenomicRanges::granges(methods::slot(x, "delegate"))
+        }
+        if (role == "background") {
+            foc_raw <- .opt_pkg_call("nullranges", "focal", x)
+            foc <- if (!is.null(foc_raw)) tryCatch(GenomicRanges::granges(foc_raw), error = function(e) NULL) else NULL
+            if (is.null(foc) && isS4(x) && "focal" %in% methods::slotNames(x)) {
+                f_slot <- methods::slot(x, "focal")
+                if (is(f_slot, "GRanges")) foc <- GenomicRanges::granges(f_slot)
+            }
+            if (!is.null(foc) && !is.null(base_gr)) {
+                return(c(foc, base_gr))
+            }
+        }
+        if (!is.null(base_gr)) return(base_gr)
+    }
+    if (is(x, "GRanges")) return(x)
+    loadPeak(x)
+}
+
+## Compute GC fraction for genomic units using BSgenome or DNAStringSet
+.compute_unit_gc <- function(units, BSgenome) {
+    ref <- .resolve_reference_genome(BSgenome)
+    if (is.null(ref)) return(NULL)
+    seq_lens <- tryCatch(GenomeInfoDb::seqlengths(ref), error = function(e) NULL)
+    if (is.null(seq_lens) && is(ref, "DNAStringSet")) {
+        seq_lens <- stats::setNames(Biostrings::width(ref), names(ref))
+    }
+    avail <- if (!is.null(seq_lens)) names(seq_lens) else names(ref)
+    chrs <- as.character(GenomicRanges::seqnames(units))
+    gc_vec <- rep(NA_real_, length(units))
+    ok <- chrs %in% avail
+    if (!any(ok)) return(gc_vec)
+    u_ok <- GenomicRanges::granges(units[ok])
+    if (!is.null(seq_lens)) {
+        sl <- seq_lens[as.character(GenomicRanges::seqnames(u_ok))]
+        GenomicRanges::start(u_ok) <- pmax(1L, GenomicRanges::start(u_ok))
+        GenomicRanges::end(u_ok) <- pmin(as.integer(sl), GenomicRanges::end(u_ok))
+        valid_w <- GenomicRanges::width(u_ok) >= 1L
+    } else {
+        valid_w <- rep(TRUE, length(u_ok))
+    }
+    if (!any(valid_w)) return(gc_vec)
+    u_sub <- u_ok[valid_w]
+    seqs <- if (is(ref, "DNAStringSet")) {
+        Biostrings::subseq(ref[as.character(GenomicRanges::seqnames(u_sub))],
+                           start = GenomicRanges::start(u_sub),
+                           end = GenomicRanges::end(u_sub))
+    } else if (requireNamespace("BSgenome", quietly = TRUE)) {
+        BSgenome::getSeq(ref, u_sub)
+    } else {
+        stop("Package 'BSgenome' is required when `BSgenome` is a BSgenome object.")
+    }
+    gc_sub <- as.numeric(Biostrings::letterFrequency(seqs, letters = "GC", as.prob = TRUE))
+    idx_ok <- which(ok)[valid_w]
+    gc_vec[idx_ok] <- gc_sub
+    if (any(is.na(gc_vec)) && any(!is.na(gc_vec))) {
+        gc_vec[is.na(gc_vec)] <- stats::median(gc_vec, na.rm = TRUE)
+    }
+    gc_vec
+}
+
+.overlap_fisher <- function(query.gr, target.gr, background, strata = 50,
+                            stratify_by = c("width", "width_gc"), BSgenome = NULL) {
+    stratify_by <- match.arg(stratify_by)
+    bg_cls <- class(background)[1]
     unstrand <- function(gr) { strand(gr) <- "*"; granges(gr) }
-    bg <- if (is(background, "GRanges")) background else loadPeak(background)
+    bg <- .coerce_overlap_gr(background, role = "background")
     ## overlapping background regions are merged, adjacent ones are not: a universe of
     ## genome tiles must stay one unit per tile (merging adjacent tiles left one unit per
     ## chromosome)
@@ -541,8 +618,37 @@ setOldClass(c("peakOverlapResult", "data.frame"))
     n_units <- length(units)
     strata <- max(1L, as.integer(strata))
     lw <- log(as.numeric(width(units)))
-    br <- unique(stats::quantile(lw, probs = seq(0, 1, length.out = strata + 1), names = FALSE))
-    s <- if (length(br) > 2) cut(lw, br, include.lowest = TRUE, labels = FALSE) else rep(1L, n_units)
+    eff_stratify <- stratify_by
+
+    if (stratify_by == "width_gc" && strata > 1L) {
+        gc_vals <- if (!is.null(BSgenome)) {
+            .compute_unit_gc(units, BSgenome)
+        } else {
+            NULL
+        }
+        if (is.null(gc_vals) || all(is.na(gc_vals))) {
+            warning("`stratify_by = \"width_gc\"` requires `BSgenome`; falling back to `stratify_by = \"width\"`.",
+                    call. = FALSE)
+            eff_stratify <- "width"
+        } else {
+            ## Default 50 strata -> 10 width bins x 5 within-width GC bins
+            n_gc <- if (strata >= 10L) 5L else max(1L, as.integer(floor(sqrt(strata))))
+            n_w <- max(1L, as.integer(round(strata / n_gc)))
+            br_w <- unique(stats::quantile(lw, probs = seq(0, 1, length.out = n_w + 1L), names = FALSE))
+            sw <- if (length(br_w) > 2L) cut(lw, br_w, include.lowest = TRUE, labels = FALSE) else rep(1L, n_units)
+            sg <- integer(n_units)
+            for (wb in unique(sw)) {
+                ii <- which(sw == wb)
+                br_g <- unique(stats::quantile(gc_vals[ii], probs = seq(0, 1, length.out = n_gc + 1L), names = FALSE))
+                sg[ii] <- if (length(br_g) > 2L) cut(gc_vals[ii], br_g, include.lowest = TRUE, labels = FALSE) else 1L
+            }
+            s <- as.integer(factor(paste(sw, sg, sep = "_")))
+        }
+    }
+    if (eff_stratify == "width" || strata == 1L) {
+        br <- unique(stats::quantile(lw, probs = seq(0, 1, length.out = strata + 1), names = FALSE))
+        s <- if (length(br) > 2) cut(lw, br, include.lowest = TRUE, labels = FALSE) else rep(1L, n_units)
+    }
     S <- max(s)
     hq <- IRanges::overlapsAny(units, q)
     idx <- GenomicRanges::GNCList(units)
@@ -568,7 +674,8 @@ setOldClass(c("peakOverlapResult", "data.frame"))
     }
     m <- vapply(target.gr, one, numeric(5))
     list(pvalue = unname(m[1, ]), odds_ratio = unname(m[2, ]), a = unname(m[3, ]),
-         expected = unname(m[4, ]), strata = S, units = n_units, query_outside = sum(out_q),
+         expected = unname(m[4, ]), strata = S, stratify_by = eff_stratify,
+         background_class = bg_cls, units = n_units, query_outside = sum(out_q),
          target_outside = sum(m[5, ]))
 }
 
@@ -685,7 +792,7 @@ enrichOverlap.peak.internal <- function(query.gr, target.gr, TxDb, nShuffle = 10
 
 ## background for shuffling: reduced, strand ignored, indexed by chromosome once
 .prepare_background <- function(background) {
-    bg <- if (is(background, "GRanges")) background else loadPeak(background)
+    bg <- .coerce_overlap_gr(background, role = "background")
     bg <- GenomicRanges::reduce(bg, ignore.strand = TRUE)
     if (!length(bg)) stop("`background` contains no regions.")
     chr <- as.character(seqnames(bg))

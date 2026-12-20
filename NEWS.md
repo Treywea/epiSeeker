@@ -1,3 +1,56 @@
+# epiSeeker 1.1.6
+
++ Pre-submission engineering upgrade (`WP-A` to `WP-C`) for multi-scale regulatory
+  genomics (2026-12-20):
+  - Zero-copy 1-line upstream bridges (`R/bridges-singlecell-longread.R`):
+    `as.regionAnnoList()` and polymorphic `annotateSeq()` dispatch for
+    `Seurat v5` / `Signac` objects and `FindAllMarkers()` tables, `ArchR`
+    projects and marker `SimpleList` objects, and `SnapATAC2` marker tables
+    (`0` new hard `Imports`), plus `seq2gene()` dispatch on `regionAnnoList`
+    feeding directly into `clusterProfiler::compareCluster()`.
+  - Unified `readBaseMod(..., format = c("auto", "modkit", "fibertools"), BSgenome = NULL)`
+    and `summarizeModCalls(..., BSgenome = NULL)` with automatic reference-motif
+    (`CG` / `A`) denominator normalization across read spans.
+  - Three-tier evidence-graded gene attribution via `seq2gene(..., tier = TRUE)`
+    and `linkPeaksToGenes(..., tier = TRUE)` (`Tier1_Promoter`, `Tier2_3DLoop`
+    flagging `skipped_bystander = TRUE`, and `Tier3_Distal1D`), preserving 100%
+    backward compatibility under default `tier = FALSE`.
+  - Analytical 2D `(10 width x 5 GC)` Cochran-Mantel-Haenszel overlap testing
+    via `enrichPeakOverlap(..., method = "cmh", stratify_by = c("width", "width_gc"), BSgenome = NULL)`
+    and native `nullranges::MatchedGRanges` interoperability.
+  - Integrated C-level `S4Vectors::splitAsList()` / `unstrsplit()` vectorization
+    in `loopAnno` (`209x` faster `as.data.frame`, `734,671` loops in `123 s`),
+    local OpenAI `tools` JSON-schema fallback in `interpret()`, and exported
+    `annotatePeak()` and `verify_interpretation()` aliases.
+
+# epiSeeker 1.1.5
+
++ Self-explanatory S4 object model and unified `YuLab` (`fortify` + `dplyr` +
+  polymorphic verb) contracts across all epigenomic geometries (2026-12-20):
+  - Introduces self-explanatory S4 subclasses `regionAnno` (inheriting `csAnno`),
+    `regionAnnoList` (inheriting `csAnnoList`, with constructor `regionAnnoList()`
+    and container-preserving `[` subsetting), and `baseModData` (inheriting
+    `bmData` and `RangedSummarizedExperiment`, with modernized constructor
+    `baseModData()` eliminating dummy `BSseq` allocations and `eval(parse())`
+    calls) alongside `loopAnno`, maintaining zero core slot changes and 100%
+    backward compatibility with `ChIPseeker` and legacy `csAnno` / `bmData`
+    code.
+  - Implements and exports `ggplot2::fortify()` methods across `regionAnno`
+    (`csAnno`), `regionAnnoList` (`csAnnoList`), `loopAnno`, `baseModData`
+    (`bmData`), and `peakOverlapResult`, plus universal `as.GRanges()` and
+    `as.data.frame()` extractors.
+  - Extends `dplyr::filter()`, `mutate()`, `arrange()`, and `slice()` directly
+    to `regionAnno` (`csAnno`), `regionAnnoList` (`csAnnoList`), `loopAnno`, and
+    `baseModData` (`bmData`), preserving `seqinfo` and quality-control metadata
+    while automatically recomputing `@annoStat`, `@peakNum`, and `@loopStat`.
+  - Unifies downstream entry points across geometries: `annotateSeq()` dispatches
+    1D `GRanges`/files to `regionAnno`, grouped `GRangesList`/lists to
+    `regionAnnoList`, and 2D `GInteractions`/`Pairs` to `loopAnno`;
+    `annoChecks(x, TxDb =)` inspects all four S4 classes and raw
+    `GRanges`/`GInteractions`; `seq2gene(..., loops =)` bridges 1D and 3D
+    loop-partner gene association; and `plotAnnoBar()` adds a `loopAnno` S4
+    method.
+
 # epiSeeker 1.1.4
 
 + Package size, documentation, and group-warning refinements (2026-12-19):

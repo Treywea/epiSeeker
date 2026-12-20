@@ -8,11 +8,12 @@ summarizeModCalls(
   x,
   type = "5mC",
   coverage = c("auto", "calls", "reads"),
-  sampleName = "sample"
+  sampleName = "sample",
+  BSgenome = NULL
 )
 }
 \arguments{
-\item{x}{per-read calls from [readModCalls()].}
+\item{x}{per-read calls from [readModCalls()] or [readBaseMod()].}
 
 \item{type}{a base-level type, e.g. `"5mC"` or `"m6A"`.}
 
@@ -20,9 +21,14 @@ summarizeModCalls(
 are present, else reads), `"calls"` or `"reads"`.}
 
 \item{sampleName}{sample name.}
+
+\item{BSgenome}{Optional `BSgenome` object, package name, or `DNAStringSet` reference sequence.
+When supplied for positive-only formats (such as `fibertools`), evaluates **all** covered
+canonical reference motif positions (`CG` for `5mC`/`5hmC`; `A`/`T` for `m6A`) across read
+spans, recording `Methylation = 0` at covered unmodified sites instead of dropping them.}
 }
 \value{
-a `bmData` with `Cov` and `Methylation`.
+a `baseModData` (`bmData`) with `Cov` and `Methylation`.
 }
 \description{
 Counts, for each position with a call of `type`, how many reads cover it (`Cov`) and the

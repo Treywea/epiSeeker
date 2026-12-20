@@ -2,9 +2,12 @@
 % Please edit documentation in R/interpret-evidence-status.R
 \name{seq_evidence_status}
 \alias{seq_evidence_status}
+\alias{verify_interpretation}
 \title{Deterministic evidence and guardrail audit for `interpret()` results}
 \usage{
 seq_evidence_status(res, x = NULL, OrgDb = NULL, symbols = NULL)
+
+verify_interpretation(x, ...)
 }
 \arguments{
 \item{res}{A `seq_interpretation` object returned by [interpret()], or loaded
@@ -19,6 +22,8 @@ gene mentions.}
 
 \item{symbols}{Optional character vector of valid gene symbols (alternative
 to `OrgDb`).}
+
+\item{...}{Additional arguments forwarded to [seq_evidence_status()].}
 }
 \value{
 A `data.frame` with columns `cluster`, `field`, `gene`,
