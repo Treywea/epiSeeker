@@ -423,9 +423,9 @@ modReadMatrix <- function(x, regions, type = "msp", fire_only = FALSE) {
 #' covariate (`method = "cmh"`). By default the covariate leaves out the two regions
 #' (`covariate = "outside"`), so it does not contain the outcome; `"all"` uses the whole read;
 #' a numeric vector named by read id gives any other per-read covariate. The unadjusted table,
-#' odds ratio and p-value are always returned; the default stays `adjust = "none"`, so results
-#' made before the option are unchanged -- use `adjust = "read"` before calling regions
-#' co-open.
+#' odds ratio and p-value are always returned; `adjust = "read"` is the default so raw
+#' fiber-level openness confounding is adjusted out of the box, and explicitly requesting
+#' `adjust = "none"` emits an advisory warning recommending [modControlPairs()].
 #'
 #' The adjustment is only as good as the covariate: a noisy measure of a read's openness leaves
 #' part of the confounding (too many positives), a strongly predictive one can over-adjust. The
@@ -442,7 +442,8 @@ modReadMatrix <- function(x, regions, type = "msp", fire_only = FALSE) {
 #' @param region1,region2 `GRanges` of length one.
 #' @param type,fire_only passed to [modReadMatrix()].
 #' @param cutoff value at or above which a region counts as open on a read.
-#' @param adjust `"none"` or `"read"` (adjust for each read's overall openness).
+#' @param adjust `"read"` (default; adjust for each read's overall openness) or `"none"`
+#'   (unadjusted Fisher test; emits an advisory warning recommending `modControlPairs()`).
 #' @param method with `adjust = "read"`: `"logistic"` or `"cmh"`.
 #' @param covariate with `adjust = "read"`: `"outside"` (the read outside the two regions),
 #'   `"all"` (the whole read), or a numeric vector named by read id.
@@ -454,10 +455,14 @@ modReadMatrix <- function(x, regions, type = "msp", fire_only = FALSE) {
 #' @seealso [modControlPairs()], [modCooccurrenceTable()]
 #' @export
 modCooccurrence <- function(x, region1, region2, type = "msp", fire_only = FALSE, cutoff = 0.5,
-                            adjust = c("none", "read"), method = c("logistic", "cmh"),
+                            adjust = c("read", "none"), method = c("logistic", "cmh"),
                             covariate = "outside", strata = 4) {
     adjust <- match.arg(adjust)
     method <- match.arg(method)
+    if (adjust == "none" && !isTRUE(getOption("epiSeeker.suppress_unadjusted_cooc_warning"))) {
+        warning("`adjust = \"none\"` is strongly confounded by per-read openness (18-33% empirical / ~98% simulated false positives); use `adjust = \"read\"` and benchmark against `modControlPairs()`.",
+                call. = FALSE)
+    }
     x <- x[x$type == type]  # once, for both the matrix and the covariate (metadata is kept)
     m <- modReadMatrix(x, c(region1, region2), type = type, fire_only = fire_only)
     ok <- stats::complete.cases(m)
@@ -678,7 +683,15 @@ modControlPairs <- function(region1, region2, window,
 modCooccurrenceTable <- function(x, region1, region2, controls = NULL, type = "msp", alpha = 0.05, ...) {
     if (length(region1) != length(region2)) stop("`region1` and `region2` must have the same length (one pair per element).")
     args <- list(...)
-    adjusted <- !is.null(args$adjust) && match.arg(args$adjust, c("none", "read")) == "read"
+    if (is.null(args$adjust)) args$adjust <- "read"
+    args$adjust <- match.arg(args$adjust, c("read", "none"))
+    adjusted <- args$adjust == "read"
+    if (!adjusted && is.null(controls)) {
+        warning("`adjust = \"none\"` without `controls` from `modControlPairs()` is strongly confounded by per-read openness; use `adjust = \"read\"` and supply `modControlPairs()`.",
+                call. = FALSE)
+    }
+    old_opt <- options(epiSeeker.suppress_unadjusted_cooc_warning = TRUE)
+    on.exit(options(old_opt), add = TRUE)
     x <- x[x$type == type]  # once for all pairs (metadata is kept)
     cen <- function(g) (GenomicRanges::start(g) + GenomicRanges::end(g)) / 2
     np <- length(region1)

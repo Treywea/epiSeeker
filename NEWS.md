@@ -1,3 +1,15 @@
+# epiSeeker 1.1.7
+
++ Single-molecule co-opening safe defaults and review-hardening update (2026-12-22):
+  - `modCooccurrence()` and `modCooccurrenceTable()` now default to
+    `adjust = "read"` (logistic regression adjusting for outside-pair per-read
+    openness) while still returning unadjusted `odds_ratio` and `p_value`
+    alongside `adj_odds_ratio` and `adj_p_value`.
+  - Explicitly requesting `adjust = "none"` emits an advisory warning noting
+    that unadjusted fiber co-opening suffers 18-33% empirical (~98% simulated)
+    false positives and recommending `adjust = "read"` paired with
+    `modControlPairs()`.
+
 # epiSeeker 1.1.6
 
 + Pre-submission engineering upgrade (`WP-A` to `WP-C`) for multi-scale regulatory

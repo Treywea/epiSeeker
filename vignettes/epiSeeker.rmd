@@ -832,6 +832,26 @@ attr(aud, "summary")
 attr(aud, "statement_audit")[, c("field", "audit_class", "overclaim_warning")]
 ```
 
+
+## Unified multi-geometry objects, `fortify()`, and `dplyr` pipelines
+
+`epiSeeker` organizes intervals, multi-group collections, 3D chromatin loops, and single-base modification matrices into four self-explanatory S4 containers (`regionAnno`, `regionAnnoList`, `loopAnno`, and `baseModData`) that retain 100% backward inheritance compatibility with `csAnno`, `csAnnoList`, and `bmData` while sharing `annoChecks()`, `fortify()`, `as.GRanges()`, `as.data.frame()`, `dplyr` verbs (`filter()`, `mutate()`, `arrange()`, `slice()`), `seq2gene()`, `plotAnnoBar()`, and `interpret()`:
+
+```{r unified-grammar, eval=FALSE}
+## 1. Polymorphic annotation entry point across 1D, grouped, and 2D inputs
+r_anno  <- annotateSeq(peaks_gr, TxDb = txdb)               # -> regionAnno (is csAnno)
+rg_anno <- annotateSeq(cluster_grl, TxDb = txdb)            # -> regionAnnoList (is csAnnoList)
+lp_anno <- annotateSeq(loops_gi, TxDb = txdb)               # -> loopAnno
+bm_obj  <- baseModData(value1 = cov, value2 = meth, gr = loci,
+                       valueNames = c("Cov", "Methylation")) # -> baseModData (is bmData)
+
+## 2. Direct dplyr filtering & fortify() contract across S4 objects
+proximal <- r_anno |> dplyr::filter(abs(distanceToTSS) <= 1000)
+distal_loops <- lp_anno |> dplyr::filter(loop_class == "promoter-distal", span >= 20000)
+head(fortify(proximal, type = "stat"))
+head(fortify(bm_obj))
+```
+
 # Need helps?
 
 

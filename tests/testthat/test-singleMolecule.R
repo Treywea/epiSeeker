@@ -196,12 +196,13 @@ test_that("modCooccurrence(adjust = \"read\") removes an association made by per
         rbind(if (o1[i]) c(1000, 100), if (o2[i]) c(3000, 100), cbind(bg, if (high[i]) 150 else 60))
     })
     x <- sm_reads_table(msps)
-    old <- modCooccurrence(x, r1, r2)
+    expect_warning(old <- modCooccurrence(x, r1, r2, adjust = "none"), "per-read openness")
     expect_equal(old$adjust, "none")
     expect_null(old$adj_p_value)
     expect_lt(old$p_value, 0.01)
     expect_gt(old$odds_ratio, 1)
-    lg <- modCooccurrence(x, r1, r2, adjust = "read")
+    lg <- modCooccurrence(x, r1, r2)
+    expect_equal(lg$adjust, "read")
     expect_identical(lg$table, old$table)
     expect_equal(lg$p_value, old$p_value)
     expect_gt(lg$adj_p_value, 0.05)
@@ -379,12 +380,12 @@ test_that("modCooccurrenceTable tests pairs and controls as modCooccurrence does
     x <- sm_reads_table(msps)
     ctl <- data.frame(pair_id = "1", control = 1:2, seqnames = "chr1", start1 = c(4301, 1001),
                       end1 = c(4400, 1100), start2 = c(5001, 1201), end2 = c(5300, 1300), distance = 2000)
-    tb <- modCooccurrenceTable(x, r1, r2, controls = ctl)
+    tb <- modCooccurrenceTable(x, r1, r2, controls = ctl, adjust = "none")
     expect_equal(tb$set, c("pairs", "control", "control"))
     expect_equal(tb$distance, c(2000, 2000, 2000))
     for (k in 1:3) {
-        co <- modCooccurrence(x, GenomicRanges::GRanges("chr1", IRanges::IRanges(tb$start1[k], tb$end1[k])),
-                              GenomicRanges::GRanges("chr1", IRanges::IRanges(tb$start2[k], tb$end2[k])))
+        co <- suppressWarnings(modCooccurrence(x, GenomicRanges::GRanges("chr1", IRanges::IRanges(tb$start1[k], tb$end1[k])),
+                              GenomicRanges::GRanges("chr1", IRanges::IRanges(tb$start2[k], tb$end2[k])), adjust = "none"))
         expect_equal(tb$odds_ratio[k], co$odds_ratio)
         expect_equal(tb$p_value[k], co$p_value)
         expect_equal(tb$n_reads[k], co$n_reads)
@@ -397,9 +398,10 @@ test_that("modCooccurrenceTable tests pairs and controls as modCooccurrence does
     expect_equal(sm$n_pairs, c(1L, 2L))
     expect_equal(sm$n_testable, c(1L, 1L))
     expect_equal(sm$n_positive, c(sum(tb$positive[1]), sum(tb$positive[2])))
-    ## adjusted: positive from the adjusted OR and p
-    ta <- modCooccurrenceTable(x, r1, r2, controls = ctl, adjust = "read", alpha = 0.5)
-    co <- modCooccurrence(x, r1, r2, adjust = "read")
+    expect_warning(modCooccurrenceTable(x, r1, r2, controls = NULL, adjust = "none"), "modControlPairs")
+    ## default adjusted: positive from the adjusted OR and p
+    ta <- modCooccurrenceTable(x, r1, r2, controls = ctl, alpha = 0.5)
+    co <- modCooccurrence(x, r1, r2)
     expect_equal(ta$adj_odds_ratio[1], co$adj_odds_ratio)
     expect_equal(ta$adj_p_value[1], co$adj_p_value)
     expect_equal(ta$positive[1], co$adj_odds_ratio > 1 && co$adj_p_value < 0.5)

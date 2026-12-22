@@ -11,7 +11,7 @@ modCooccurrence(
   type = "msp",
   fire_only = FALSE,
   cutoff = 0.5,
-  adjust = c("none", "read"),
+  adjust = c("read", "none"),
   method = c("logistic", "cmh"),
   covariate = "outside",
   strata = 4
@@ -26,7 +26,8 @@ modCooccurrence(
 
 \item{cutoff}{value at or above which a region counts as open on a read.}
 
-\item{adjust}{`"none"` or `"read"` (adjust for each read's overall openness).}
+\item{adjust}{`"read"` (default; adjust for each read's overall openness) or `"none"`
+(unadjusted Fisher test; emits an advisory warning recommending `modControlPairs()`).}
 
 \item{method}{with `adjust = "read"`: `"logistic"` or `"cmh"`.}
 
@@ -59,9 +60,9 @@ modifications per kb): by logistic regression of region 2 on region 1 and the co
 covariate (`method = "cmh"`). By default the covariate leaves out the two regions
 (`covariate = "outside"`), so it does not contain the outcome; `"all"` uses the whole read;
 a numeric vector named by read id gives any other per-read covariate. The unadjusted table,
-odds ratio and p-value are always returned; the default stays `adjust = "none"`, so results
-made before the option are unchanged -- use `adjust = "read"` before calling regions
-co-open.
+odds ratio and p-value are always returned; `adjust = "read"` is the default so raw
+fiber-level openness confounding is adjusted out of the box, and explicitly requesting
+`adjust = "none"` emits an advisory warning recommending [modControlPairs()].
 
 The adjustment is only as good as the covariate: a noisy measure of a read's openness leaves
 part of the confounding (too many positives), a strongly predictive one can over-adjust. The
